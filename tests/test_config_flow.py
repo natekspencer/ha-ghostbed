@@ -40,7 +40,7 @@ async def _skip_account(
     """Continue without an account."""
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "add_account"
-    assert result["menu_options"] == ["sign_in", "skip"]
+    assert result["menu_options"] == ["cloud", "skip"]
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"next_step_id": "skip"}
     )

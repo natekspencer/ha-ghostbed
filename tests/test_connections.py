@@ -14,7 +14,6 @@ from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigEntryState,
     ConfigFlowResult,
-    FlowType,
 )
 from homeassistant.const import (
     CONF_ADDRESS,
@@ -382,33 +381,59 @@ async def test_issue_is_removed(
     assert result["type"] is FlowResultType.ABORT
 
 
-async def test_add_during_setup(
-    hass: HomeAssistant, bed: SimulatedBed, cloud: FakeCloud
-) -> None:
-    """Setting up a bed over Bluetooth can continue with signing in."""
-    cloud.beds[0]["mac"] = bed.device.address
+async def _discover(hass: HomeAssistant, bed: SimulatedBed) -> ConfigFlowResult:
+    """Set up a bed over Bluetooth, up to the choice to add an account."""
     advertise(hass, bed)
     await _settle(hass)
     flows = hass.config_entries.flow
     [flow] = flows.async_progress_by_handler(DOMAIN)
     result = await flows.async_configure(flow["flow_id"], {})
     assert result["step_id"] == "add_account"
-    result = await flows.async_configure(result["flow_id"], {"next_step_id": "sign_in"})
-    await _settle(hass)
+    return await flows.async_configure(result["flow_id"], {"next_step_id": "cloud"})
+
+
+@pytest.mark.parametrize("known_by", ["mac", "name"])
+async def test_add_during_setup(
+    hass: HomeAssistant, bed: SimulatedBed, cloud: FakeCloud, known_by: str
+) -> None:
+    """Setting up a bed over Bluetooth can include the account."""
+    if known_by == "mac":
+        found = {"mac": bed.device.address, "bluetoothName": None}
+    else:
+        found = {"mac": None, "bluetoothName": bed.device.name}
+    cloud.beds = [{"devId": "device000002"}, {**BED, **found}]
+    result = await _sign_in(hass, await _discover(hass, bed))
+    # The bed is added last, as Home Assistant then asks for its area.
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["description"] == "with_account"
     entry = result["result"]
     assert entry.state is ConfigEntryState.LOADED
-    assert CONF_REFRESH_TOKEN not in entry.data
-
-    [flow] = flows.async_progress_by_handler(DOMAIN)
-    assert result["next_flow"] == (FlowType.CONFIG_FLOW, flow["flow_id"])
-    done = await _sign_in(hass, flow)
-    assert done["reason"] == "account_added"
+    assert entry.unique_id == entry.data[CONF_ADDRESS] == bed.device.address
+    assert entry.data[CONF_DEVICE_ID] == BED["devId"]
     assert entry.data[CONF_REFRESH_TOKEN] in cloud.valid
-    assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.preference == "prefer_bluetooth"
     assert entry.runtime_data.connection == "bluetooth"
     assert entry.runtime_data.sleep
+
+
+@pytest.mark.parametrize("beds", [[], [{"devId": "device000002"}]])
+async def test_not_on_account_during_setup(
+    hass: HomeAssistant, bed: SimulatedBed, cloud: FakeCloud, beds: list[Any]
+) -> None:
+    """With the wrong account, the bed can still be added."""
+    cloud.beds = beds
+    result = await _sign_in(hass, await _discover(hass, bed))
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "not_on_account"
+
+    flows = hass.config_entries.flow
+    result = await flows.async_configure(result["flow_id"], {"next_step_id": "cloud"})
+    result = await _sign_in(hass, result)
+    assert result["step_id"] == "not_on_account"
+    result = await flows.async_configure(result["flow_id"], {"next_step_id": "skip"})
+    await _settle(hass)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_REFRESH_TOKEN not in result["result"].data
 
 
 async def test_add_wrong_account(
