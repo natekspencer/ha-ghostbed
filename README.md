@@ -121,22 +121,41 @@ account**.
 
 ## 📸 Screenshots
 
+### The bed
+
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/bed-controls-dark.png">
-    <img alt="Climate controls and timers for each side" src="docs/bed-controls-light.png" width="400" align="top">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bed-sides-dark.png">
+    <img alt="The devices within the bed: its left and right sides" src="docs/bed-sides-light.png" width="400" align="top">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/bed-sensors-dark.png">
-    <img alt="Sensors: ambient temperature, each side's breathing and heart rates, and water level" src="docs/bed-sensors-light.png" width="400" align="top">
+    <img alt="The bed's sensors: ambient temperature and water level" src="docs/bed-sensors-light.png" width="400" align="top">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/bed-configuration-dark.png">
-    <img alt="Settings: connection preference, daily hygiene and its start time, sounds, and each side's climate response and schedule" src="docs/bed-configuration-light.png" width="400" align="top">
+    <img alt="The bed's settings: connection preference, daily hygiene and its start time, and sounds" src="docs/bed-configuration-light.png" width="400" align="top">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/bed-diagnostic-dark.png">
-    <img alt="Diagnostics: connection type and error" src="docs/bed-diagnostic-light.png" width="400" align="top">
+    <img alt="The bed's diagnostics: connection type and error" src="docs/bed-diagnostic-light.png" width="400" align="top">
+  </picture>
+</p>
+
+### Each side
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/side-controls-dark.png">
+    <img alt="A side's climate control and timer" src="docs/side-controls-light.png" width="400" align="top">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/side-sensors-dark.png">
+    <img alt="A side's breathing and heart rates" src="docs/side-sensors-light.png" width="400" align="top">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/side-configuration-dark.png">
+    <img alt="A side's climate response and schedule" src="docs/side-configuration-light.png" width="400" align="top">
   </picture>
 </p>
 
