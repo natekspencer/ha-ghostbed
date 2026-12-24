@@ -34,6 +34,20 @@ async def _start(hass: HomeAssistant, choice: str) -> ConfigFlowResult:
     )
 
 
+async def _skip_account(
+    hass: HomeAssistant, result: ConfigFlowResult
+) -> ConfigFlowResult:
+    """Continue without an account."""
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "add_account"
+    assert result["menu_options"] == ["sign_in", "skip"]
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "skip"}
+    )
+    await hass.async_block_till_done()
+    return result
+
+
 async def test_discovery(hass: HomeAssistant, bed: SimulatedBed) -> None:
     """A bed that Home Assistant sees can be added."""
     advertise(hass, bed)
@@ -49,8 +63,9 @@ async def test_discovery(hass: HomeAssistant, bed: SimulatedBed) -> None:
 
     bed.available = True
     result = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
-    await hass.async_block_till_done()
+    result = await _skip_account(hass, result)
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert "next_flow" not in result
     assert result["title"] == TITLE
     assert result["result"].unique_id == bed.device.address
     assert result["data"] == {
@@ -92,6 +107,7 @@ async def test_added_meanwhile(hass: HomeAssistant, bed: SimulatedBed) -> None:
         domain=DOMAIN, unique_id="other", data={CONF_LOCAL_NAME: bed.device.name}
     ).add_to_hass(hass)
     result = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+    result = await _skip_account(hass, result)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
 
@@ -122,6 +138,6 @@ async def test_user(hass: HomeAssistant, bed: SimulatedBed) -> None:
     assert result["errors"] == {"base": "unknown"}
 
     result = await hass.config_entries.flow.async_configure(result["flow_id"], choice)
-    await hass.async_block_till_done()
+    result = await _skip_account(hass, result)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == TITLE

@@ -14,6 +14,7 @@ from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigEntryState,
     ConfigFlowResult,
+    FlowType,
 )
 from homeassistant.const import (
     CONF_ADDRESS,
@@ -287,13 +288,20 @@ async def test_nightly_renewal(
     assert _state(hass) == "bluetooth"
 
 
-async def _sign_in(hass: HomeAssistant, flow: Any) -> ConfigFlowResult:
+async def _sign_in(
+    hass: HomeAssistant, flow: Any, preference: str | None = None
+) -> ConfigFlowResult:
     assert flow["step_id"] == "cloud"
     flows = hass.config_entries.flow
     result = await flows.async_configure(
         flow["flow_id"], {CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD}
     )
     result = await flows.async_configure(result["flow_id"], {CONF_CODE: CODE})
+    if result["type"] is FlowResultType.FORM:
+        assert result["step_id"] == "connection"
+        assert result["data_schema"]
+        choice = {CONF_CONNECTION: preference} if preference else {}
+        result = await flows.async_configure(result["flow_id"], choice)
     await _settle(hass)
     return result
 
@@ -379,6 +387,34 @@ async def test_issue_is_removed(
     fix.hass = hass
     result = await fix.async_step_init()
     assert result["type"] is FlowResultType.ABORT
+
+
+async def test_add_during_setup(
+    hass: HomeAssistant, bed: SimulatedBed, cloud: FakeCloud
+) -> None:
+    """Setting up a bed over Bluetooth can continue with signing in."""
+    cloud.beds[0]["mac"] = bed.device.address
+    advertise(hass, bed)
+    await _settle(hass)
+    flows = hass.config_entries.flow
+    [flow] = flows.async_progress_by_handler(DOMAIN)
+    result = await flows.async_configure(flow["flow_id"], {})
+    assert result["step_id"] == "add_account"
+    result = await flows.async_configure(result["flow_id"], {"next_step_id": "sign_in"})
+    await _settle(hass)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    entry = result["result"]
+    assert entry.state is ConfigEntryState.LOADED
+    assert CONF_REFRESH_TOKEN not in entry.data
+
+    [flow] = flows.async_progress_by_handler(DOMAIN)
+    assert result["next_flow"] == (FlowType.CONFIG_FLOW, flow["flow_id"])
+    done = await _sign_in(hass, flow, "bluetooth_only")
+    assert done["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_REFRESH_TOKEN] in cloud.valid
+    assert entry.options == {CONF_CONNECTION: "bluetooth_only"}
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data.connection == "bluetooth"
 
 
 async def test_add_wrong_account(

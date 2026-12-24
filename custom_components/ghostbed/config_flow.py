@@ -17,6 +17,7 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
+    FlowType,
     OptionsFlowWithReload,
 )
 from homeassistant.const import (
@@ -114,6 +115,18 @@ def _has_both(entry: ConfigEntry) -> bool:
     return CONF_REFRESH_TOKEN in entry.data and address != entry.data[CONF_DEVICE_ID]
 
 
+def _connection_schema(current: str) -> probatio.Schema:
+    """Return a form's field for which connections to use."""
+    selector = SelectSelector(
+        SelectSelectorConfig(
+            options=list(ConnectionPreference), translation_key="connection"
+        )
+    )
+    return probatio.Schema(
+        {probatio.Required(CONF_CONNECTION, default=current): selector}
+    )
+
+
 class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for a bed."""
 
@@ -125,6 +138,8 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         self._selected: BluetoothServiceInfoBleak | None = None
         self._cloud: GhostBedCloud | None = None
         self._cloud_beds: dict[str, CloudBed] = {}
+        self._new_account: CloudBed | None = None
+        self._sign_in_next = False
         self._email = ""
         self._password = ""
 
@@ -172,7 +187,7 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             if not (errors := await self._async_try_connect(self._selected)):
-                return self._async_create_bed(self._selected)
+                return await self.async_step_add_account()
         else:
             self._set_confirm_only()
         return self.async_show_form(
@@ -200,7 +215,8 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(info.address, raise_on_progress=False)
             self._abort_if_unique_id_configured()
             if not (errors := await self._async_try_connect(info)):
-                return self._async_create_bed(info)
+                self._selected = info
+                return await self.async_step_add_account()
 
         self._discovered |= {
             info.address: info
@@ -217,6 +233,48 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
         )
+
+    async def async_step_add_account(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Offer what an account adds to a bed on Bluetooth."""
+        assert self._selected
+        return self.async_show_menu(
+            step_id="add_account",
+            menu_options=["sign_in", "skip"],
+            description_placeholders={"name": _title(self._selected)},
+        )
+
+    async def async_step_sign_in(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add the bed, then continue with signing in.
+
+        The bed is added first so that it is there even if signing in fails.
+        """
+        self._sign_in_next = True
+        return await self.async_step_skip()
+
+    async def async_step_skip(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add the bed."""
+        assert self._selected
+        return self._async_create_bed(self._selected)
+
+    @override
+    async def async_on_create_entry(self, result: ConfigFlowResult) -> ConfigFlowResult:
+        """Continue with signing in if the user chose to."""
+        if self._sign_in_next:
+            flow = await self.hass.config_entries.flow.async_init(
+                DOMAIN,
+                context={
+                    "source": SOURCE_RECONFIGURE,
+                    "entry_id": result["result"].entry_id,
+                },
+            )
+            result["next_flow"] = (FlowType.CONFIG_FLOW, flow["flow_id"])
+        return result
 
     async def async_step_cloud(
         self, user_input: dict[str, Any] | None = None
@@ -336,6 +394,9 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
             entry = self._get_reconfigure_entry()
             for bed in beds:
                 if _is_same_bed(entry, _cloud_address(bed), bed.bluetooth_name, bed.id):
+                    if CONF_REFRESH_TOKEN not in entry.data:
+                        self._new_account = bed
+                        return await self.async_step_connection()
                     return self.async_update_reload_and_abort(
                         entry, data_updates=self._account_data(bed)
                     )
@@ -354,6 +415,23 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
                 {CONF_DEVICE_ID: next(iter(self._cloud_beds))}
             )
         return await self.async_step_cloud_pick()
+
+    async def async_step_connection(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask how to use a new account, which does not have to include Wi-Fi."""
+        assert self._new_account
+        if user_input is None:
+            return self.async_show_form(
+                step_id="connection",
+                data_schema=_connection_schema(ConnectionPreference.PREFER_BLUETOOTH),
+            )
+        entry = self._get_reconfigure_entry()
+        return self.async_update_reload_and_abort(
+            entry,
+            data_updates=self._account_data(self._new_account),
+            options={**entry.options, **user_input},
+        )
 
     async def async_step_cloud_pick(
         self, user_input: dict[str, Any] | None = None
@@ -462,14 +540,6 @@ class GhostBedOptionsFlow(OptionsFlowWithReload):
         current = self.config_entry.options.get(
             CONF_CONNECTION, ConnectionPreference.PREFER_BLUETOOTH
         )
-        selector = SelectSelector(
-            SelectSelectorConfig(
-                options=list(ConnectionPreference), translation_key="connection"
-            )
-        )
         return self.async_show_form(
-            step_id="init",
-            data_schema=probatio.Schema(
-                {probatio.Required(CONF_CONNECTION, default=current): selector}
-            ),
+            step_id="init", data_schema=_connection_schema(current)
         )
