@@ -85,7 +85,8 @@ Alternatively:
 When you add the integration yourself, it asks how to connect:
 
 - **Bluetooth** is recommended if the bed is in range. It is faster and keeps
-  working without the internet.
+  working without the internet. After connecting, you can also sign in to your
+  GhostBed account to add Wi-Fi as a backup, or continue without it.
 - **Wi-Fi** works from anywhere, but only while GhostBed's servers do. Sign in with
   your GhostBed account, then enter the code that GhostBed emails you.
 
@@ -97,8 +98,8 @@ include neither.
 
 A bed can use both, so that one takes over when the other fails:
 
-- **Set up over Bluetooth:** open the three-dot menu of the bed's entry on the
-  integration page, select **Reconfigure** and sign in. If Bluetooth keeps failing,
+- **Set up over Bluetooth:** sign in when the setup offers it. To do it later, open the
+  three-dot menu of the bed's entry on the integration page and select **Reconfigure**. If Bluetooth keeps failing,
   Home Assistant also suggests this under **Settings** > **Repairs**.
 - **Set up over Wi-Fi:** there is nothing to do. Home Assistant uses Bluetooth when
   the bed comes into range.
@@ -115,8 +116,8 @@ device page or in the options of its entry:
 
 After a connection fails, Home Assistant leaves it for 5 minutes before trying to
 return to it, and for longer if it keeps failing. **Connection type** shows which one
-is in use. To forget your account, select **Reconfigure** and then **Stop using
-Wi-Fi**.
+is in use. To forget your account, select **Reconfigure** and then **Remove the
+account**.
 
 ## 📸 Screenshot
 
