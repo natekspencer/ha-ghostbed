@@ -12,6 +12,7 @@ from custom_components.ghostbed.pyghostbed import (
     RawMessage,
     SideState,
     TemperatureUnit,
+    commands,
 )
 from custom_components.ghostbed.pyghostbed.const import Code
 from scripts import probe
@@ -51,7 +52,9 @@ class FakeBed:
                 for name, value in zip(("left", "right"), payload, strict=True):
                     if value != 0xFF:
                         self._side(name, power=bool(value))
-            case Code.SETTINGS if payload[1] != 0xFF:
+            case Code.SETTINGS if payload[1] == 0xFF:
+                self.climate_reports += not self.silent
+            case Code.SETTINGS:
                 unit = TemperatureUnit(payload[1])
                 self.state = replace(self.state, unit=unit)
                 self.reports += 1
@@ -60,9 +63,7 @@ class FakeBed:
                     self._side(name, target_temperature=target)
 
     def count(self, code: Code) -> int:
-        """Count the reports. Those of the climate keep coming, unless silent."""
-        if code is Code.CLIMATE and not self.silent:
-            self.climate_reports += 1
+        """Count the reports. One of the climate follows a request, unless silent."""
         return self.reports if code is Code.SETTINGS else self.climate_reports
 
     async def nudge(self, side: str = "left") -> bool:
@@ -98,11 +99,26 @@ async def test_nudge(bed: FakeBed, side: str) -> None:
     assert bed.state == before
 
 
+async def test_missed_report_of_power(bed: FakeBed) -> None:
+    """A side that was off is turned off, also if it was never seen to be on."""
+    sent = []
+
+    async def send(message: RawMessage) -> None:
+        sent.append(message)
+        await bed.send(message)
+        bed.state = replace(bed.state, left=replace(bed.state.left, power=False))
+
+    nudge = probe._nudge("left", send, bed.wait_for, lambda: bed.state, bed.count)
+    assert await nudge
+    assert commands.set_power(left=False) in sent
+
+
 async def test_restore_needs_a_new_report(
     bed: FakeBed, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """What the bed reported before the restore does not confirm it."""
     bed.silent = True
+    bed.climate_reports = 1
     assert not await bed.nudge()
     assert "CHECK THE BED" in capsys.readouterr().out
 

@@ -257,8 +257,10 @@ class Api:
             raise CloudError(f"{path}: HTTP {status} without a JSON object")
         code = reply.get("code")
         message = str(reply.get("message")).replace(self._email, "<email>")
-        if bed_id := (body or {}).get("devId"):
-            message = message.replace(bed_id, "<bed>")
+        # Hide anything else private, in case the server repeats what it was sent.
+        for value in (*(body or {}).values(), self._token, self._renewal):
+            if value and isinstance(value, str):
+                message = message.replace(value, "<hidden>")
         self._recorder.log("api", f"{path}: HTTP {status}, code {code}, {message!r}")
         if code != OK:
             raise CloudError(f"{path}: {message}")
