@@ -403,7 +403,7 @@ async def test_signed_out(
     hass: HomeAssistant, cloud: FakeCloud, entry: MockConfigEntry
 ) -> None:
     """Signing in again fixes a token that no longer works."""
-    cloud.valid.clear()
+    cloud.sign_out()
     # Without Bluetooth to fall back to, there is no point in trying again.
     hass.config_entries.async_update_entry(
         entry, options={CONF_CONNECTION: "wifi_only"}
@@ -426,8 +426,7 @@ async def test_signed_out_during_command(
     hass: HomeAssistant, cloud: FakeCloud, setup: MockConfigEntry
 ) -> None:
     """A command that finds the account signed out asks to sign in again."""
-    cloud.valid.clear()
-    cloud._issued += 1  # The current token stops working too.
+    cloud.sign_out()
     with pytest.raises(HomeAssistantError, match="Sign in again"):
         await hass.services.async_call(
             "climate", "turn_on", {"entity_id": CLIMATE}, blocking=True
@@ -442,7 +441,7 @@ async def test_wrong_account(
 ) -> None:
     """Signing in to an account without the bed changes nothing."""
     old = entry.data[CONF_REFRESH_TOKEN]
-    cloud.valid.clear()
+    cloud.sign_out()
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     cloud.beds = [{"devId": "device000002"}]

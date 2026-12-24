@@ -211,7 +211,7 @@ async def test_preference_while_signed_out(
     """Choosing Wi-Fi when GhostBed ended the sign-in asks to sign in again."""
     advertise(hass, bed)
     await _set_up(hass, both)
-    cloud.valid.clear()
+    cloud.sign_out()
     with pytest.raises(HomeAssistantError, match="Sign in again"):
         await _prefer(hass, option)
     await _settle(hass)
@@ -299,7 +299,7 @@ async def test_signed_out_backup(
     """The nightly check asks to sign in again, and Bluetooth carries on."""
     advertise(hass, bed)
     await _set_up(hass, both)
-    cloud.valid.clear()
+    cloud.sign_out()
     coordinator = both.runtime_data
     _expire_token(coordinator)
     await coordinator._async_nightly(coordinator._connected_at)

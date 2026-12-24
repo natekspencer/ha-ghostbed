@@ -60,6 +60,11 @@ class FakeCloud:
         self.valid.add(token)
         return token
 
+    def sign_out(self) -> None:
+        """End every sign-in, with the tokens in use."""
+        self.valid.clear()
+        self._issued += 1
+
     async def post(
         self, path: str, body: dict[str, Any] | None = None, token: str | None = None
     ) -> tuple[int, str, Any]:
