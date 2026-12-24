@@ -14,7 +14,8 @@ from custom_components.ghostbed.pyghostbed import (
     decode_frame,
     parse_message,
 )
-from custom_components.ghostbed.pyghostbed.const import Code
+from custom_components.ghostbed.pyghostbed.const import Code, Side
+from custom_components.ghostbed.pyghostbed.messages import ScheduleMessage
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "status_4.1.87.txt"
 # Codes the bed sends that nothing is known about.
@@ -86,9 +87,11 @@ CELSIUS_MESSAGES = (
 def test_celsius() -> None:
     """The bed converts what it reports to the unit it is set to."""
     state = BedState()
+    messages = []
     for text in CELSIUS_MESSAGES:
         data = bytes.fromhex(text)
         if message := parse_message(RawMessage(data[0], data[1:])):
+            messages.append(message)
             state = state.apply(message)
 
     assert state.unit is TemperatureUnit.CELSIUS
@@ -96,7 +99,7 @@ def test_celsius() -> None:
     assert state.left.target_temperature == 26  # 80 °F
     assert state.ambient_temperature == 23  # 75 °F
     # A schedule that was never set has 0 °F temperatures, -17 °C here.
-    assert state.left.schedule is None
+    assert ScheduleMessage(Side.LEFT, None) in messages
 
 
 def test_mqtt_settings_are_left_out() -> None:

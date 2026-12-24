@@ -15,6 +15,7 @@ import asyncio
 import json
 import sys
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
@@ -41,6 +42,7 @@ from custom_components.ghostbed.pyghostbed import (
     is_single_zone,
     parse_message,
 )
+from custom_components.ghostbed.pyghostbed.const import Code
 
 _WAIT_SECONDS = 15
 _HOLD_SECONDS = 5
@@ -123,6 +125,7 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
     decoder = FrameDecoder()
     state = BedState()
     last: dict[int, bytes] = {}
+    received_count: Counter[int] = Counter()
     changed = asyncio.Event()
 
     def received(_: BleakGATTCharacteristic, data: bytearray) -> None:
@@ -130,6 +133,7 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
         if not args.changes_only:
             recorder.log("notify", data.hex(" "), data=data.hex())
         for raw in decoder.feed(bytes(data)):
+            received_count[raw.code] += 1
             message = parse_message(raw)
             if message:
                 state = state.apply(message)
@@ -204,7 +208,9 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
         await send(commands.request_status())
         if args.nudge and not await _nudge(args.nudge, send, wait_for, lambda: state):
             return 1
-        if args.switch_unit and not await _switch_unit(send, wait_for, lambda: state):
+        if args.switch_unit and not await _switch_unit(
+            send, wait_for, lambda: state, lambda: received_count[Code.SETTINGS]
+        ):
             return 1
 
         recorder.log("listen", f"Listening for {args.seconds:g} seconds")
@@ -251,9 +257,16 @@ async def _nudge(
 
 
 async def _switch_unit(
-    send: Send, wait_for: WaitFor, get_state: Callable[[], BedState]
+    send: Send,
+    wait_for: WaitFor,
+    get_state: Callable[[], BedState],
+    settings_reports: Callable[[], int],
 ) -> bool:
-    """Switch the bed to the other unit, see what it reports, then switch back."""
+    """Switch the bed to the other unit, see what it reports, then switch back.
+
+    settings_reports counts the settings messages received, so the restore is
+    only confirmed by one that arrives after it.
+    """
 
     def targets(state: BedState) -> tuple[int | None, int | None]:
         return state.left.target_temperature, state.right.target_temperature
@@ -276,13 +289,16 @@ async def _switch_unit(
         await send(commands.set_temperature_unit(other))
         if not await wait_for(f"unit {other.name}", lambda s: s.unit is other):
             return False
-        await wait_for("targets changed", lambda s: targets(s) != original)
+        if not await wait_for("targets changed", lambda s: targets(s) != original):
+            return False
         await asyncio.sleep(_HOLD_SECONDS)
         print(f"\nIn {other.name} the targets are {targets(get_state())}\n")
     finally:
+        reports = settings_reports()
         await send(commands.set_temperature_unit(original_unit))
         restored = await wait_for(
-            f"unit back to {original_unit.name}", lambda s: s.unit is original_unit
+            f"unit back to {original_unit.name}",
+            lambda s: settings_reports() > reports and s.unit is original_unit,
         )
         if restored:
             # Give the targets a moment to come back in the original unit.
