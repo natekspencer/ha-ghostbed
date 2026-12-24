@@ -230,4 +230,9 @@ class GhostBedCloud:
         code: int = reply["code"]
         if code >= 500:
             raise GhostBedConnectionError(f"The cloud had a problem ({code})")
-        return code, str(reply.get("message")), reply.get("data")
+        # Hide anything private, in case the cloud repeats what it was sent.
+        message = str(reply.get("message"))
+        for value in (*(body or {}).values(), token):
+            if value and isinstance(value, str):
+                message = message.replace(value, "<hidden>")
+        return code, message, reply.get("data")
