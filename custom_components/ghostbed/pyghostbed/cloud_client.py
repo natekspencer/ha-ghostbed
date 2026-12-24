@@ -31,8 +31,14 @@ _BROKER_TIMEOUT = 20
 # The bed reports about every two seconds, so these allow for a poor connection.
 _FIRST_REPORT_TIMEOUT = 20
 _REPORT_TIMEOUT = 60
-# A real bed's acknowledgements took up to 1.6 seconds.
+# A real bed's acknowledgements usually took less than two seconds.
 _ACKNOWLEDGE_TIMEOUT = 5
+# It sends something at least every three seconds, but was once silent for twenty.
+# Commands sent then can be lost, so wait for it before sending one again.
+_QUIET_AFTER = 4
+_QUIET_TIMEOUT = 25
+# What it sends after being silent comes all at once, in any order.
+_CATCH_UP = 1
 # Starting these twice could do more than starting them once.
 _SEND_ONCE = {"selfTest"}
 
@@ -172,7 +178,8 @@ class GhostBedCloudClient(BedClient):
 
     Commands and state are the same as over Bluetooth. The cloud can accept a
     command that has no effect, so commands wait to be acknowledged. They are sent
-    again once if they are not, and then raise GhostBedConnectionError.
+    again once if they are not, and then raise GhostBedConnectionError. If the bed
+    has gone silent, this first waits for it, so a command can take a minute to fail.
     """
 
     def __init__(
@@ -196,6 +203,8 @@ class GhostBedCloudClient(BedClient):
         self._watchdog: asyncio.TimerHandle | None = None
         # Set to whether the command was acknowledged, or the connection lost.
         self._acknowledged: asyncio.Future[bool] | None = None
+        self._last_heard = 0.0
+        self._heard = asyncio.Event()
 
     @property
     def connected(self) -> bool:
@@ -285,14 +294,29 @@ class GhostBedCloudClient(BedClient):
         self._acknowledged = acknowledged = asyncio.get_running_loop().create_future()
         try:
             await self._cloud.set_parameters(self._bed_id, fields | clock)
-            async with asyncio.timeout(_ACKNOWLEDGE_TIMEOUT):
-                if await acknowledged:
-                    return True
-        except TimeoutError:
-            return False
+            await asyncio.wait({acknowledged}, timeout=_ACKNOWLEDGE_TIMEOUT)
+            if not acknowledged.done() and await self._wait_if_quiet():
+                await asyncio.wait({acknowledged}, timeout=_CATCH_UP)
+            if not acknowledged.done():
+                return False
+            if acknowledged.result():
+                return True
         finally:
             self._acknowledged = None
         raise GhostBedConnectionError("The connection was lost during a command")
+
+    async def _wait_if_quiet(self) -> bool:
+        """If the bed is silent, wait for it. Returns whether it was heard again."""
+        if asyncio.get_running_loop().time() - self._last_heard < _QUIET_AFTER:
+            return False
+        _LOGGER.debug("The bed is silent, so waiting for it")
+        self._heard.clear()
+        try:
+            async with asyncio.timeout(_QUIET_TIMEOUT):
+                await self._heard.wait()
+        except TimeoutError:
+            return False
+        return True
 
     def _finish_command(self, acknowledged: bool) -> None:
         if self._acknowledged and not self._acknowledged.done():
@@ -301,6 +325,8 @@ class GhostBedCloudClient(BedClient):
     def _on_message(self, attempt: int, payload: bytes) -> None:
         if attempt != self._attempt:
             return
+        self._last_heard = asyncio.get_running_loop().time()
+        self._heard.set()
         if is_acknowledgement(payload):
             self._finish_command(True)
         if not (messages := status_messages(payload)):
@@ -329,6 +355,7 @@ class GhostBedCloudClient(BedClient):
 
     def _stop_watching(self) -> bool:
         self._finish_command(False)
+        self._heard.set()  # There is nothing left to wait for.
         watchdog, self._watchdog = self._watchdog, None
         if watchdog:
             watchdog.cancel()

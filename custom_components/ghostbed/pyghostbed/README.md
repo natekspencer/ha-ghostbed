@@ -102,14 +102,16 @@ Power, targets, climate response, timers, boost and sounds have been tested on t
 left side of a real bed this way, with `scripts/cloud_check.py`. Schedules, hygiene
 cycles, the unit and self-tests have not, and use the fields that the app sends.
 
-A command that the cloud accepts may still not take effect. In the first of two
-runs, a new target had not shown after 15 seconds, and boost took about that long.
-In the second, every command showed within 4 seconds.
+A command that the cloud accepts may still not take effect. In one of three runs,
+the bed sent nothing for 11 and then 20 seconds, then several messages at once. In
+that time the cloud accepted four commands, of which one was acknowledged. A silence
+like that may also be why a new target never showed in the first run.
 
-So the client waits five seconds for each command to be acknowledged, sends it
-again once if it is not, and then raises `GhostBedConnectionError`. The command
-could still arrive after that. Self-tests are never sent twice. Resending has only
-been tested with a fake bed.
+So the client waits five seconds for each command to be acknowledged. If the bed has
+gone silent, it waits up to 25 more for it to be heard from. Then it sends the
+command again once, and raises `GhostBedConnectionError` if that fails too. The
+command could still arrive after that. Self-tests are never sent twice. Waiting for
+a silent bed has only been tested with a fake one.
 
 This is how the app uses Wi-Fi. It was worked out from version 1.0.1 of the app
 and tested with `scripts/cloud_probe.py` on 2026-12-23. The app has no command
@@ -139,10 +141,9 @@ HTTP status. The token goes in `Authorization` as it is, without `Bearer`.
   reported a new target after about 1.6 seconds. As over Bluetooth, setting a
   target turned the side on.
 - The fields of the other commands are in `cloud_commands.py`.
-- After a command, a message with `"cmd": "setting"` arrives on the status topic.
-  In the second run, all 21 commands got one within 1.6 seconds. The next report
-  can still have the old value. It was not recorded in the run with the lost or
-  late target, so whether it proves that the bed got the command is not known.
+- After a command, a message with `"cmd": "setting"` arrives on the status topic,
+  mostly within two seconds. The next report can still have the old value. It does
+  not say which command it is for.
 - `deviceTime` is what the app sends: local time in seconds, less eight hours.
 - `setParameters` also has a `factory` field, which probably resets the bed.
 
