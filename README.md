@@ -181,6 +181,29 @@ it in an automation.
 - Schedule times and temperatures, the temperature unit, the self-test and sleep
   reports are only in the official app.
 
+### If something is wrong
+
+1. Look at **Connection type** on the bed's page, which says how the bed is connected.
+2. Open the three-dot menu of the bed's entry on the integration page and select
+   **Download diagnostics**. Under `recent_problems` it says when and why a
+   connection failed. It has no heart or breathing rates, and nothing that
+   identifies you or the bed.
+3. To follow along, select **Enable debug logging** in the same menu. The log then says
+   when the bed connects or changes to its other connection, why that failed, and what
+   changes on the bed, such as `left target temperature 66 → 68 °F`. Home Assistant
+   offers the log for download when you turn it off again.
+
+Please add the diagnostics when you [report an issue](https://github.com/natekspencer/ha-ghostbed/issues).
+
+For development, the messages themselves have a logger of their own, as the bed repeats
+them every 1.5 seconds. They include heart and breathing rates:
+
+```yaml
+logger:
+  logs:
+    pyghostbed.raw: debug
+```
+
 ## Development
 
 `custom_components/ghostbed/pyghostbed` holds the protocol, and the Bluetooth and Wi-Fi
