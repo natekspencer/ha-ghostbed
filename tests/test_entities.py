@@ -268,3 +268,5 @@ async def test_diagnostics(
     assert diagnostics["state"]["left"]["target_temperature"] == 70
     assert bed.device.address not in str(diagnostics)
     assert diagnostics["service_info"]["name"] == "GB_B1_**REDACTED**"
+    for key in ("manufacturer_data", "raw"):
+        assert diagnostics["service_info"][key] in ("**REDACTED**", None)

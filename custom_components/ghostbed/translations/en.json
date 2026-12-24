@@ -305,7 +305,7 @@
           "connection": "Connection preference"
         },
         "data_description": {
-          "connection": "With a preferred connection, the other is used while it does not work. With only one, the other is never used."
+          "connection": "With a preferred connection, the other is used while it does not work. With only one, the bed is never controlled over the other. Your account, if you added one, is still checked every night."
         }
       }
     }

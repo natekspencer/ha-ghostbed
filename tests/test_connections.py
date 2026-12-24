@@ -1,5 +1,6 @@
 """Test choosing between Bluetooth and Wi-Fi, and changing from one to the other."""
 
+import asyncio
 from collections.abc import Generator
 from datetime import timedelta
 from typing import Any
@@ -218,6 +219,30 @@ async def test_preference_while_signed_out(
     [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert flow["context"]["source"] == SOURCE_REAUTH
     assert _state(hass, PREFERENCE) == option
+
+
+async def test_change_shown_before_old_is_idle(
+    hass: HomeAssistant, bed: SimulatedBed, cloud: FakeCloud, both: MockConfigEntry
+) -> None:
+    """The new connection is shown while the old one finishes a command."""
+    advertise(hass, bed)
+    await _set_up(hass, both)
+    old = both.runtime_data.client
+    waiting, finished = asyncio.Event(), asyncio.Event()
+
+    async def wait_until_idle() -> None:
+        waiting.set()
+        await finished.wait()
+
+    with patch.object(old, "wait_until_idle", wait_until_idle):
+        change = hass.async_create_task(_prefer(hass, "prefer_wifi"))
+        await waiting.wait()
+        shown, still_connected = _state(hass), old.connected
+        finished.set()
+        await change
+    assert shown == "wifi"
+    assert still_connected
+    assert not old.connected
 
 
 async def test_preference_not_working(

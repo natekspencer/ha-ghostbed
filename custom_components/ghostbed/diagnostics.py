@@ -13,8 +13,16 @@ from .coordinator import GhostBedConfigEntry, async_get_problems
 
 # Vital signs are health data. Only whether there is a reading matters here.
 _REDACT_STATE = {"heart_rate", "breathing_rate"}
-# The advertisement repeats the rest, including the name.
-_REDACT_SERVICE_INFO = {"address", "advertisement", "device", "source"}
+# The advertisement and raw data repeat the rest, including the name. What the
+# manufacturer data means is not known, but it is as long as an address.
+_REDACT_SERVICE_INFO = {
+    "address",
+    "advertisement",
+    "device",
+    "manufacturer_data",
+    "raw",
+    "source",
+}
 # Names end with a part of the address. The start says what model it is.
 _NAME = re.compile(r"(GB_B\d+_)\w+", re.IGNORECASE)
 _MAC = re.compile(r"(?:[0-9A-F]{2}[:-]){5}[0-9A-F]{2}", re.IGNORECASE)
