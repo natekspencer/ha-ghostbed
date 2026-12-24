@@ -411,3 +411,33 @@ async def test_change_account(
     assert not {CONF_DEVICE_ID, CONF_EMAIL, CONF_REFRESH_TOKEN} & set(both.data)
     assert not both.options
     assert _state(hass) == "bluetooth"
+
+
+async def test_add_while_unreachable(
+    hass: HomeAssistant, bed: SimulatedBed, cloud: FakeCloud, setup: MockConfigEntry
+) -> None:
+    """Wi-Fi is used at once if it is added while Bluetooth does not work."""
+    cloud.beds[0]["mac"] = bed.device.address
+    bed.available = False
+    bed.drop_connection()
+    await _settle(hass)
+    with patch.object(bed, "connect", side_effect=AssertionError):
+        result = await _sign_in(hass, await _reconfigure(hass, setup))
+    assert result["reason"] == "reconfigure_successful"
+    assert _state(hass) == "wifi"
+
+
+async def test_long_loss_after_use(
+    hass: HomeAssistant,
+    bed: SimulatedBed,
+    setup: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The time without a connection counts from when it was lost."""
+    bed.available = False
+    bed.drop_connection()
+    await _settle(hass)
+    await _wait(hass, freezer, minutes=14)
+    assert not _issues(hass)
+    await _wait(hass, freezer, minutes=1)
+    assert len(_issues(hass)) == 1

@@ -148,6 +148,10 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
                 refresh_token=token,
                 on_refresh_token=self._async_store_token,
             )
+            if self._troubles.unreachable_since:
+                # Such as when the account was added because of that. Failing to
+                # connect can take a while, so use Wi-Fi first.
+                self._pause(ConnectionType.BLUETOOTH)
         self._shut_down = False
 
     @property
@@ -412,6 +416,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
             self._pause(connection)
             if connection is ConnectionType.BLUETOOTH:
                 self._troubles.losses.append(now)
+                self._troubles.unreachable_since = now
                 self._async_check_troubles()
         self.last_update_success = False
         self.async_update_listeners()
