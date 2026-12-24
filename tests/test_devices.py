@@ -72,9 +72,10 @@ async def test_upgrade(
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    entity = entity_registry.async_get("sensor.old_heart_rate")
-    assert entity
-    assert entity.device_id == _sides(device_registry, device.id)["Left side"]
+    for entity_id in ("sensor.old_heart_rate", "climate.old_climate"):
+        entity = entity_registry.async_get(entity_id)
+        assert entity
+        assert entity.device_id == _sides(device_registry, device.id)["Left side"]
     assert not hass.states.get("sensor.bed_left_side_heart_rate")
 
     assert not bed.left.power

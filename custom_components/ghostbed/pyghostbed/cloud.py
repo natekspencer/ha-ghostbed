@@ -5,12 +5,20 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Self
 from urllib.parse import urlsplit
 
 import aiohttp
 
+from .const import Side
 from .exceptions import GhostBedAuthError, GhostBedConnectionError, GhostBedError
+from .sleep import (
+    SleepReport,
+    SleepWindow,
+    windows_from_reply,
+    windows_to_fields,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -144,6 +152,43 @@ class GhostBedCloud:
         """
         await self._call(
             "ghost/ghostBedParameters/setParameters", {"devId": bed_id, **fields}
+        )
+
+    async def sleep_report(
+        self, bed_id: str, side: Side, night: date
+    ) -> SleepReport | None:
+        """Return a side's report for the night that starts on a date.
+
+        It can change until its sleep window ends, or when the window is changed.
+        """
+        return SleepReport.from_reply(
+            await self._call(
+                "ghost/macReport/getMacReport",
+                {
+                    "macId": bed_id,
+                    "type": 1 if side is Side.LEFT else 2,
+                    "reportTime": night.isoformat(),
+                    "lang": "en",
+                },
+            )
+        )
+
+    async def sleep_windows(self, bed_id: str) -> dict[Side, SleepWindow]:
+        """Return the part of the day that each side's reports cover."""
+        return windows_from_reply(
+            await self._call("ghost/sleepWindow/getSleepWindow", {"macId": bed_id})
+        )
+
+    async def set_sleep_windows(
+        self, bed_id: str, windows: dict[Side, SleepWindow]
+    ) -> None:
+        """Set the windows, which can only be done for both sides at once.
+
+        The cloud then makes new reports, also for nights that have ended.
+        """
+        await self._call(
+            "ghost/sleepWindow/updateSleepWindow",
+            {"macId": bed_id, **windows_to_fields(windows)},
         )
 
     async def _call(self, path: str, body: dict[str, Any] | None = None) -> Any:

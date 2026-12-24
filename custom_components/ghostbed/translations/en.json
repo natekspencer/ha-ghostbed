@@ -24,7 +24,7 @@
     "step": {
       "add_account": {
         "title": "Add your GhostBed account?",
-        "description": "{name} works over Bluetooth without an account. If you sign in, it can also use Wi-Fi when Bluetooth does not work. You can also do this later.",
+        "description": "{name} works over Bluetooth without an account. If you sign in, you also get sleep reports, and Wi-Fi as a backup for when Bluetooth does not work. You can also do this later.",
         "menu_options": {
           "cloud": "Sign in to GhostBed",
           "skip": "Continue without an account"
@@ -103,7 +103,7 @@
       },
       "remove_account": {
         "title": "Remove the account",
-        "description": "Home Assistant forgets your GhostBed account. This bed then only uses Bluetooth."
+        "description": "Home Assistant forgets your GhostBed account. This bed then only uses Bluetooth, and has no sleep reports."
       },
       "user": {
         "description": "Bluetooth is recommended if the bed is in range of Home Assistant or a Bluetooth proxy, as it works without the internet. Wi-Fi goes through GhostBed's servers and needs your GhostBed account.",
@@ -161,6 +161,15 @@
       "ambient_temperature": {
         "name": "Ambient temperature"
       },
+      "average_breathing_rate": {
+        "name": "Average breathing rate"
+      },
+      "average_heart_rate": {
+        "name": "Average heart rate"
+      },
+      "bedtime": {
+        "name": "Bedtime"
+      },
       "boost_remaining": {
         "name": "Boost remaining"
       },
@@ -174,6 +183,9 @@
           "wifi": "Wi-Fi",
           "disconnected": "Disconnected"
         }
+      },
+      "deep_sleep": {
+        "name": "Deep sleep"
       },
       "error": {
         "name": "Error",
@@ -189,6 +201,39 @@
       },
       "heart_rate": {
         "name": "Heart rate"
+      },
+      "light_sleep": {
+        "name": "Light sleep"
+      },
+      "rem_sleep": {
+        "name": "REM sleep"
+      },
+      "sleep_age": {
+        "name": "Sleep age"
+      },
+      "sleep_efficiency": {
+        "name": "Sleep efficiency"
+      },
+      "sleep_score": {
+        "name": "Sleep score"
+      },
+      "time_asleep": {
+        "name": "Time asleep"
+      },
+      "time_awake": {
+        "name": "Time awake"
+      },
+      "time_in_bed": {
+        "name": "Time in bed"
+      },
+      "time_to_fall_asleep": {
+        "name": "Time to fall asleep"
+      },
+      "wake_time": {
+        "name": "Wake time"
+      },
+      "wake_ups": {
+        "name": "Wake-ups"
       }
     },
     "switch": {
@@ -208,6 +253,12 @@
     "time": {
       "daily_hygiene_start": {
         "name": "Daily hygiene start"
+      },
+      "sleep_window_end": {
+        "name": "Sleep window end"
+      },
+      "sleep_window_start": {
+        "name": "Sleep window start"
       }
     }
   },
@@ -220,6 +271,9 @@
     },
     "device_not_found": {
       "message": "Could not find the bed: {reason}"
+    },
+    "no_sleep_reports": {
+      "message": "Could not get the sleep reports: {error}"
     },
     "preference_not_working": {
       "message": "Could not connect over {connection}: {error}. Your choice is saved, and Home Assistant keeps trying."
@@ -251,7 +305,7 @@
           "connection": "Connection preference"
         },
         "data_description": {
-          "connection": "With a preferred connection, the other is used while it does not work. With only one, the bed is never controlled over the other. Your account, if you added one, is still checked every night."
+          "connection": "With a preferred connection, the other is used while it does not work. With only one, the bed is never controlled over the other. Your account, if you added one, is still used for sleep reports."
         }
       }
     }

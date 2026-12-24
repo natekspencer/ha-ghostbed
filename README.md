@@ -86,7 +86,8 @@ When you add the integration yourself, it asks how to connect:
 
 - **Bluetooth** is recommended if the bed is in range. It is faster and keeps
   working without the internet. After connecting, you can also sign in to your
-  GhostBed account to add Wi-Fi as a backup, or continue without it.
+  GhostBed account to add [sleep reports](#sleep-reports) and Wi-Fi as a backup, or
+  continue without it.
 - **Wi-Fi** works from anywhere, but only while GhostBed's servers do. Sign in with
   your GhostBed account, then enter the code that GhostBed emails you.
 
@@ -113,7 +114,7 @@ device page or in the options of its entry:
 | --- | --- |
 | Prefer Bluetooth | Uses Wi-Fi only while Bluetooth does not work |
 | Prefer Wi-Fi | Uses Bluetooth only while Wi-Fi does not work |
-| Bluetooth only | Never controls the bed over Wi-Fi, but still checks your account every night |
+| Bluetooth only | Never controls the bed over Wi-Fi, but still uses your account for sleep reports |
 | Wi-Fi only | Never connects over Bluetooth |
 
 After a connection fails, Home Assistant leaves it for 5 minutes before trying to
@@ -147,18 +148,20 @@ does not do that then.
 
 ### Each side
 
+The sleep sensors and the sleep window need a GhostBed account.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/side-controls-dark.png">
     <img alt="A side's climate control and timer" src="docs/side-controls-light.png" width="400" align="top">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/side-sensors-dark.png">
-    <img alt="A side's breathing and heart rates" src="docs/side-sensors-light.png" width="400" align="top">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/side-configuration-dark.png">
+    <img alt="A side's settings: climate response, schedule, and the start and end of its sleep window" src="docs/side-configuration-light.png" width="400" align="top">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/side-configuration-dark.png">
-    <img alt="A side's climate response and schedule" src="docs/side-configuration-light.png" width="400" align="top">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/side-sensors-dark.png">
+    <img alt="A side's sensors: breathing and heart rates, and last night's sleep, such as its score, time asleep, bedtime, wake time and shares of deep, light and REM sleep" src="docs/side-sensors-light.png" width="400" align="top">
   </picture>
 </p>
 
@@ -177,6 +180,9 @@ a bed with one zone:
 | Heart rate, breathing rate | Unknown when there is no reading |
 | Boost remaining | Disabled by default |
 
+With a GhostBed account, each side also has last night's sleep report, as in the
+official app. See [below](#sleep-reports).
+
 And these are for the whole bed:
 
 | Entity | Notes |
@@ -194,6 +200,31 @@ The hygiene cycle makes the mattress hot for hours. Only start it when nobody is
 in bed, and keep that in mind before exposing it to a voice assistant or using
 it in an automation.
 
+### Sleep reports
+
+GhostBed's servers make these from what the bed sends them over Wi-Fi, so the bed has
+to be online and the entry needs your GhostBed account. The bed itself can still be
+controlled over Bluetooth, also with **Bluetooth only**. If you set it up over
+Bluetooth, [add the account](#using-both).
+
+| Entity | Notes |
+| --- | --- |
+| Sleep score, sleep age, sleep efficiency | |
+| Time asleep, time in bed, time awake, time to fall asleep | |
+| Deep, light and REM sleep | Percentage of the night |
+| Wake-ups | |
+| Average heart rate, average breathing rate | |
+| Bedtime, wake time | |
+
+Each side also has a **Sleep window start** and **Sleep window end**, which are the same
+as in the app. A report only covers that time, so what comes before or after it does
+not count. If you change the window, GhostBed also makes new reports for nights that
+have ended.
+
+The reports change when the window ends, and are checked every half hour. If nobody
+slept on that side, they are unknown from three hours after that. The weekly and
+monthly reports and the timeline are only in the app.
+
 ## 💡 Good to know
 
 - Over Bluetooth, Home Assistant stays connected to the bed, which is one of the
@@ -202,8 +233,8 @@ it in an automation.
   up to 20 seconds. Home Assistant then waits for it and sends the command once
   more, so it can take up to a minute to report that a command failed.
 - The bed's clock is set from Home Assistant's time zone.
-- Schedule times and temperatures, the temperature unit, the self-test and sleep
-  reports are only in the official app.
+- Schedule times and temperatures, the temperature unit, and the self-test are
+  only in the official app.
 
 ### If something is wrong
 
@@ -213,9 +244,10 @@ it in an automation.
    connection failed. It has no heart or breathing rates, and nothing that
    identifies you or the bed.
 3. To follow along, select **Enable debug logging** in the same menu. The log then says
-   when the bed connects or changes to its other connection, why that failed, and what
-   changes on the bed, such as `left target temperature 66 → 68 °F`. Home Assistant
-   offers the log for download when you turn it off again.
+   when the bed connects or changes to its other connection, why that failed, what
+   changes on the bed, such as `left target temperature 66 → 68 °F`, and which night's
+   sleep report is shown. Home Assistant offers the log for download when you turn it
+   off again.
 
 Please add the diagnostics when you [report an issue](https://github.com/natekspencer/ha-ghostbed/issues).
 

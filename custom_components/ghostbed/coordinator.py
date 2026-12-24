@@ -53,6 +53,7 @@ from .pyghostbed import (
 from .pyghostbed.changes import describe_changes
 from .pyghostbed.cloud import GhostBedCloud
 from .pyghostbed.cloud_client import GhostBedCloudClient
+from .sleep import GhostBedSleepCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -173,12 +174,15 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         )
         self._cloud: GhostBedCloud | None = None
         self._refresh_token: str | None = entry.data.get(CONF_REFRESH_TOKEN)
+        self.sleep: GhostBedSleepCoordinator | None = None
+        """The sleep reports, if there is an account to get them from."""
         if self._refresh_token:
             self._cloud = GhostBedCloud(
                 async_get_clientsession(hass),
                 refresh_token=self._refresh_token,
                 on_refresh_token=self._async_store_token,
             )
+            self.sleep = GhostBedSleepCoordinator(hass, entry, self._cloud, self.sides)
             if self._troubles.unreachable_since:
                 # Such as when the account was added because of that. Failing to
                 # connect can take a while, so use Wi-Fi first.
@@ -481,8 +485,10 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
             # The user turned this one off, even though the other does not work.
             client = self.client
             assert client
-            await client.wait_until_idle()  # Another one may be in use after this.
-            await client.disconnect()
+            await client.wait_until_idle()
+            # By now, another may be in use or the user may have changed it back.
+            if self.client is client and self.connection not in self.connections:
+                await client.disconnect()
 
     def _is_paused(self, connection: ConnectionType) -> bool:
         until = self._paused_until.get(connection)
