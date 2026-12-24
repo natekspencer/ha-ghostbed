@@ -288,20 +288,13 @@ async def test_nightly_renewal(
     assert _state(hass) == "bluetooth"
 
 
-async def _sign_in(
-    hass: HomeAssistant, flow: Any, preference: str | None = None
-) -> ConfigFlowResult:
+async def _sign_in(hass: HomeAssistant, flow: Any) -> ConfigFlowResult:
     assert flow["step_id"] == "cloud"
     flows = hass.config_entries.flow
     result = await flows.async_configure(
         flow["flow_id"], {CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD}
     )
     result = await flows.async_configure(result["flow_id"], {CONF_CODE: CODE})
-    if result["type"] is FlowResultType.FORM:
-        assert result["step_id"] == "connection"
-        assert result["data_schema"]
-        choice = {CONF_CONNECTION: preference} if preference else {}
-        result = await flows.async_configure(result["flow_id"], choice)
     await _settle(hass)
     return result
 
@@ -343,7 +336,7 @@ async def test_many_losses(
     assert result["next_flow"][1] == flow["flow_id"]
 
     done = await _sign_in(hass, flow)
-    assert done["reason"] == "reconfigure_successful"
+    assert done["reason"] == "account_added"
     assert setup.data[CONF_DEVICE_ID] == BED["devId"]
     assert setup.data[CONF_ADDRESS] == bed.device.address
     assert _state(hass, PREFERENCE) == "prefer_bluetooth"
@@ -409,11 +402,11 @@ async def test_add_during_setup(
 
     [flow] = flows.async_progress_by_handler(DOMAIN)
     assert result["next_flow"] == (FlowType.CONFIG_FLOW, flow["flow_id"])
-    done = await _sign_in(hass, flow, "bluetooth_only")
-    assert done["reason"] == "reconfigure_successful"
+    done = await _sign_in(hass, flow)
+    assert done["reason"] == "account_added"
     assert entry.data[CONF_REFRESH_TOKEN] in cloud.valid
-    assert entry.options == {CONF_CONNECTION: "bluetooth_only"}
     assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data.preference == "prefer_bluetooth"
     assert entry.runtime_data.connection == "bluetooth"
     assert entry.runtime_data.sleep
 
@@ -469,7 +462,7 @@ async def test_add_while_unreachable(
     await _settle(hass)
     with patch.object(bed, "connect", side_effect=AssertionError):
         result = await _sign_in(hass, await _reconfigure(hass, setup))
-    assert result["reason"] == "reconfigure_successful"
+    assert result["reason"] == "account_added"
     assert _state(hass) == "wifi"
 
 

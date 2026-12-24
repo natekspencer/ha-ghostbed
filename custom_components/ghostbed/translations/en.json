@@ -1,6 +1,7 @@
 {
   "config": {
     "abort": {
+      "account_added": "Your account was added. Bluetooth is still used first, with Wi-Fi as a backup. To change this, use the connection preference on the bed's page.",
       "already_configured": "This bed is already set up",
       "already_in_progress": "This bed is already being set up",
       "no_beds_on_account": "This account has no beds. Add the bed in the GhostBed app first.",
@@ -65,16 +66,6 @@
         },
         "data_description": {
           "code": "The code from the email"
-        }
-      },
-      "connection": {
-        "title": "Choose how to connect",
-        "description": "You are signed in, and get sleep reports with any of these.",
-        "data": {
-          "connection": "Connection preference"
-        },
-        "data_description": {
-          "connection": "With a preferred connection, the other is used while it does not work. With only one, the other is never used to control the bed."
         }
       },
       "find_beds": {
