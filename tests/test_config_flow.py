@@ -3,7 +3,11 @@
 from unittest.mock import patch
 
 from bleak.backends.device import BLEDevice
-from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
+from homeassistant.config_entries import (
+    SOURCE_BLUETOOTH,
+    SOURCE_USER,
+    ConfigFlowResult,
+)
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -16,6 +20,18 @@ from tests.pyghostbed.simulator import SimulatedBed
 from .conftest import advertise, service_info
 
 TITLE = "Climate Pro (5301)"
+
+
+async def _start(hass: HomeAssistant, choice: str) -> ConfigFlowResult:
+    """Start adding a bed, and choose how to connect."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["bluetooth_pick", "cloud"]
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": choice}
+    )
 
 
 async def test_discovery(hass: HomeAssistant, bed: SimulatedBed) -> None:
@@ -62,11 +78,22 @@ async def test_already_configured(
     assert result["reason"] == "already_configured"
 
     advertise(hass, bed)
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_USER}
-    )
+    result = await _start(hass, "bluetooth_pick")
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_devices_found"
+
+
+async def test_added_meanwhile(hass: HomeAssistant, bed: SimulatedBed) -> None:
+    """A bed is not added again if it was over Wi-Fi, with another address."""
+    advertise(hass, bed)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    MockConfigEntry(
+        domain=DOMAIN, unique_id="other", data={CONF_LOCAL_NAME: bed.device.name}
+    ).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
 
 
 async def test_user(hass: HomeAssistant, bed: SimulatedBed) -> None:
@@ -78,9 +105,7 @@ async def test_user(hass: HomeAssistant, bed: SimulatedBed) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
     assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_USER}
-    )
+    result = await _start(hass, "bluetooth_pick")
     assert result["type"] is FlowResultType.FORM
     assert result["data_schema"]
     [field] = result["data_schema"].schema.values()

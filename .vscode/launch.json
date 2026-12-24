@@ -10,7 +10,9 @@
       "python": "${workspaceFolder}/.venv/bin/python",
       "env": { "PYTHONPATH": "${workspaceFolder}" },
       "console": "integratedTerminal",
-      "justMyCode": false
+      "justMyCode": false,
+      // Otherwise Home Assistant cannot install what integrations need.
+      "subProcess": false
     },
     {
       "name": "Home Assistant (real Bluetooth)",
@@ -21,7 +23,9 @@
       "python": "${workspaceFolder}/.venv/bin/python",
       "env": { "PYTHONPATH": "${workspaceFolder}" },
       "console": "integratedTerminal",
-      "justMyCode": false
+      "justMyCode": false,
+      // Otherwise Home Assistant cannot install what integrations need.
+      "subProcess": false
     }
   ]
 }
