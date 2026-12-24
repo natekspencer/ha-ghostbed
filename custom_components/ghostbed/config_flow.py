@@ -96,10 +96,13 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         self._email = ""
         self._password = ""
 
-    def _is_configured(self, address: str, name: str | None) -> bool:
+    def _is_configured(
+        self, address: str, name: str | None, bed_id: str | None = None
+    ) -> bool:
         """Return whether a bed is set up, over Bluetooth or Wi-Fi."""
         return any(
             entry.unique_id == address
+            or (bed_id is not None and entry.data.get(CONF_DEVICE_ID) == bed_id)
             or (
                 name is not None
                 and _UNIQUE_NAME.fullmatch(name) is not None
@@ -269,7 +272,7 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         self._cloud_beds = {
             bed.id: bed
             for bed in beds
-            if not self._is_configured(_cloud_address(bed), bed.bluetooth_name)
+            if not self._is_configured(_cloud_address(bed), bed.bluetooth_name, bed.id)
         }
         if not self._cloud_beds:
             return self.async_abort(reason="already_configured")
@@ -292,6 +295,9 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
             client = GhostBedCloudClient(self._cloud, bed.id, now=dt_util.now)
             if not (errors := await self._async_try_client(client, address)):
+                # It could have been added in another way since it was listed.
+                if self._is_configured(address, bed.bluetooth_name, bed.id):
+                    return self.async_abort(reason="already_configured")
                 return self.async_create_entry(
                     title=_cloud_title(bed),
                     data={
@@ -303,14 +309,11 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
                     },
                 )
         names = {bed.id: _cloud_title(bed) for bed in self._cloud_beds.values()}
+        picked = user_input[CONF_DEVICE_ID] if user_input else next(iter(names))
         return self.async_show_form(
             step_id="cloud_pick",
             data_schema=probatio.Schema(
-                {
-                    probatio.Required(
-                        CONF_DEVICE_ID, default=next(iter(names))
-                    ): probatio.In(names)
-                }
+                {probatio.Required(CONF_DEVICE_ID, default=picked): probatio.In(names)}
             ),
             errors=errors,
         )

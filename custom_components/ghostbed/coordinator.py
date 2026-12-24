@@ -212,24 +212,39 @@ class GhostBedBluetoothCoordinator(GhostBedCoordinator):
 class GhostBedCloudCoordinator(GhostBedCoordinator):
     """Keep a bed connected over Wi-Fi, through GhostBed's cloud."""
 
+    _cloud: GhostBedCloud | None = None
+    _refresh_token = ""
+
+    @override
+    async def async_shutdown(self) -> None:
+        """Also store a token that is on its way, for the next coordinator."""
+        await super().async_shutdown()
+        if self._cloud:
+            await self._cloud.wait_until_renewed()
+
     @override
     def _async_prepare_client(self) -> BedClient:
         if self.client:
             return self.client
         data = self.config_entry.data
-        cloud = GhostBedCloud(
+        self._refresh_token = data[CONF_REFRESH_TOKEN]
+        self._cloud = GhostBedCloud(
             async_get_clientsession(self.hass),
-            refresh_token=data[CONF_REFRESH_TOKEN],
+            refresh_token=self._refresh_token,
             on_refresh_token=self._async_store_token,
         )
-        return GhostBedCloudClient(cloud, data[CONF_DEVICE_ID], now=dt_util.now)
+        return GhostBedCloudClient(self._cloud, data[CONF_DEVICE_ID], now=dt_util.now)
 
     @callback
     def _async_store_token(self, token: str) -> None:
         """Keep the newest token, as each one works only once."""
         entries = self.hass.config_entries
-        # A renewal finishes even if the entry is removed in the meantime.
-        if entries.async_get_entry(self.config_entry.entry_id):
+        replaced, self._refresh_token = self._refresh_token, token
+        # In the meantime, the entry could be removed or the user sign in again.
+        if (
+            entries.async_get_entry(self.config_entry.entry_id)
+            and self.config_entry.data[CONF_REFRESH_TOKEN] == replaced
+        ):
             entries.async_update_entry(
                 self.config_entry,
                 data={**self.config_entry.data, CONF_REFRESH_TOKEN: token},

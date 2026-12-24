@@ -1,5 +1,6 @@
 """Test setting up and using a bed over Wi-Fi."""
 
+import asyncio
 from collections.abc import Generator
 from typing import Any
 from unittest.mock import patch
@@ -207,8 +208,43 @@ async def test_several_beds(hass: HomeAssistant, cloud: FakeCloud) -> None:
     assert result["data_schema"]
     [field] = result["data_schema"].schema.values()
     assert list(field.container) == ["device000001", "device000002"]
-    result = await _next(hass, result, {CONF_DEVICE_ID: BED["devId"]})
+
+    cloud.reporting = False
+    result = await _next(hass, result, {CONF_DEVICE_ID: "device000002"})
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert result["data_schema"] is not None
+    assert result["data_schema"]({}) == {CONF_DEVICE_ID: "device000002"}
+
+    cloud.reporting = True
+    result = await _next(hass, result, {CONF_DEVICE_ID: "device000002"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_DEVICE_ID] == "device000002"
+    assert set(cloud.topics) == {"device/ghost/device000002"}
+
+
+async def test_known_by_id(
+    hass: HomeAssistant, cloud: FakeCloud, setup: MockConfigEntry
+) -> None:
+    """A bed is not added again if the cloud has another address for it."""
+    cloud.beds[0] |= {"mac": "00:00:5E:00:53:99", "bluetoothName": None}
+    result = await _sign_in(hass)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_added_meanwhile(
+    hass: HomeAssistant, cloud: FakeCloud, entry: MockConfigEntry
+) -> None:
+    """A bed is not added again if that happened while connecting."""
+    configured = [False, True]
+    with patch(
+        "custom_components.ghostbed.config_flow.GhostBedConfigFlow._is_configured",
+        side_effect=configured,
+    ):
+        await hass.config_entries.async_remove(entry.entry_id)
+        result = await _sign_in(hass)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
 
 
 async def test_no_beds(hass: HomeAssistant, cloud: FakeCloud) -> None:
@@ -299,6 +335,52 @@ async def test_tokens_are_kept(
         assert {setup.data[CONF_REFRESH_TOKEN]} == cloud.valid
         assert await hass.config_entries.async_reload(setup.entry_id)
         assert setup.state is ConfigEntryState.LOADED
+
+
+@pytest.fixture
+async def renewing(
+    hass: HomeAssistant, cloud: FakeCloud, setup: MockConfigEntry
+) -> asyncio.Event:
+    """Start to renew the token, and return what lets the cloud reply."""
+    cloud.renewing = done = asyncio.Event()
+    account = setup.runtime_data._cloud
+    account._token = None
+    setup.async_create_background_task(hass, account.beds(), "renew")
+    await asyncio.sleep(0)
+    assert not cloud.valid
+    return done
+
+
+async def test_reload_while_renewing(
+    hass: HomeAssistant,
+    cloud: FakeCloud,
+    setup: MockConfigEntry,
+    renewing: asyncio.Event,
+) -> None:
+    """Reloading waits for the new token, as the old one is used up."""
+    reload = hass.async_create_task(hass.config_entries.async_reload(setup.entry_id))
+    await asyncio.sleep(0.01)
+    assert not reload.done()
+    renewing.set()
+    assert await reload
+    assert setup.state is ConfigEntryState.LOADED
+    assert not hass.config_entries.flow.async_progress()
+
+
+async def test_sign_in_while_renewing(
+    hass: HomeAssistant,
+    cloud: FakeCloud,
+    setup: MockConfigEntry,
+    renewing: asyncio.Event,
+) -> None:
+    """A late renewal does not replace the token of a new sign-in."""
+    new = cloud.issue()
+    hass.config_entries.async_update_entry(
+        setup, data={**setup.data, CONF_REFRESH_TOKEN: new}
+    )
+    renewing.set()
+    await setup.runtime_data._cloud.wait_until_renewed()
+    assert setup.data[CONF_REFRESH_TOKEN] == new
 
 
 async def test_reconnects(
