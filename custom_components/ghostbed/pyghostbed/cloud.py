@@ -119,6 +119,7 @@ class GhostBedCloud:
         if 400 <= reply_code < 500:
             raise GhostBedAuthError(f"The sign-in was refused: {message}")
         self._store(self._check(reply_code, message, data))
+        _LOGGER.debug("Signed in")
 
     async def beds(self) -> list[CloudBed]:
         """Return the account's beds."""
@@ -225,7 +226,9 @@ class GhostBedCloud:
         )
         if code in _RENEWAL_REFUSED:
             raise GhostBedAuthError(f"The sign-in was not renewed: {message}")
-        return self._store(self._check(code, message, data))
+        token = self._store(self._check(code, message, data))
+        _LOGGER.debug("Renewed the sign-in")
+        return token
 
     def _store(self, data: Any) -> str:
         try:
