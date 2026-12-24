@@ -1,0 +1,295 @@
+"""Wi-Fi connection to a bed, through GhostBed's cloud.
+
+This needs aiohttp and paho-mqtt, so it is not imported by the package itself.
+"""
+
+import asyncio
+import json
+import logging
+import ssl
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
+from datetime import datetime
+from typing import Any, Protocol
+
+import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
+
+from . import commands
+from .base import BedClient, describe, local_now
+from .cloud import BROKER_PORT, BrokerLogin, GhostBedCloud
+from .cloud_commands import to_fields
+from .const import ClimateResponse, Side
+from .exceptions import FrameError, GhostBedConnectionError
+from .frame import RawMessage, decode_frame
+from .state import BedState
+
+_LOGGER = logging.getLogger(__name__)
+
+_KEEPALIVE = 30
+_BROKER_TIMEOUT = 20
+# The bed reports about every two seconds, so these allow for a poor connection.
+_FIRST_REPORT_TIMEOUT = 20
+_REPORT_TIMEOUT = 60
+
+
+class Subscription(Protocol):
+    """A subscription to a bed's status."""
+
+    async def close(self) -> None:
+        """End the subscription."""
+
+
+type Subscriber = Callable[
+    [BrokerLogin, str, Callable[[bytes], None], Callable[[], None]],
+    Awaitable[Subscription],
+]
+"""Subscribes to a topic. The callbacks take a message, and that it was lost."""
+
+
+class _PahoSubscription:
+    """A subscription with paho-mqtt, which runs in a thread."""
+
+    def __init__(self, client: mqtt.Client) -> None:
+        self._client = client
+
+    async def close(self) -> None:
+        self._client.disconnect()
+        await asyncio.to_thread(self._client.loop_stop)
+
+
+def paho_subscriber(context: ssl.SSLContext | None = None) -> Subscriber:
+    """Return a subscriber that uses paho-mqtt, with a TLS context if given."""
+
+    async def subscribe(
+        login: BrokerLogin,
+        topic: str,
+        received: Callable[[bytes], None],
+        lost: Callable[[], None],
+    ) -> Subscription:
+        loop = asyncio.get_running_loop()
+        ready: asyncio.Future[None] = loop.create_future()
+
+        def finish(problem: str | None) -> None:
+            if ready.done():
+                # Only after subscribing, not when closing after a refusal.
+                if problem and not ready.cancelled() and not ready.exception():
+                    lost()
+            elif problem:
+                ready.set_exception(GhostBedConnectionError(problem))
+            else:
+                ready.set_result(None)
+
+        def call(function: Callable[..., None], *args: Any) -> None:
+            # The callbacks below run in paho's thread, maybe as the loop closes.
+            with suppress(RuntimeError):
+                loop.call_soon_threadsafe(function, *args)
+
+        def on_connect(
+            client: mqtt.Client, _: Any, __: Any, reason: Any, ___: Any
+        ) -> None:
+            if reason.is_failure:
+                call(finish, f"The broker refused the connection: {reason}")
+            else:
+                client.subscribe(topic)
+
+        def on_subscribe(
+            _: mqtt.Client, __: Any, ___: int, reasons: Any, ____: Any
+        ) -> None:
+            refused = any(reason.is_failure for reason in reasons)
+            call(finish, "The broker refused the subscription" if refused else None)
+
+        def on_disconnect(
+            _: mqtt.Client, __: Any, ___: Any, reason: Any, ____: Any
+        ) -> None:
+            call(finish, f"The broker closed the connection: {reason}")
+
+        def on_message(_: mqtt.Client, __: Any, message: mqtt.MQTTMessage) -> None:
+            call(received, message.payload)
+
+        client = mqtt.Client(
+            CallbackAPIVersion.VERSION2,
+            client_id=login.client_id,
+            protocol=mqtt.MQTTv311,
+            reconnect_on_failure=False,
+        )
+        client.username_pw_set(login.username, login.password)
+        client.tls_set_context(
+            context or await asyncio.to_thread(ssl.create_default_context)
+        )
+        client.on_connect = on_connect
+        client.on_subscribe = on_subscribe
+        client.on_disconnect = on_disconnect
+        client.on_message = on_message
+        subscription = _PahoSubscription(client)
+        try:
+            async with asyncio.timeout(_BROKER_TIMEOUT):
+                await asyncio.to_thread(
+                    client.connect, login.host, BROKER_PORT, _KEEPALIVE
+                )
+                client.loop_start()
+                await ready
+        except (OSError, TimeoutError) as err:
+            await subscription.close()
+            raise GhostBedConnectionError(
+                f"Could not connect to the broker: {type(err).__name__}"
+            ) from err
+        except BaseException:
+            await subscription.close()
+            raise
+        return subscription
+
+    return subscribe
+
+
+def status_messages(payload: bytes) -> list[RawMessage]:
+    """Return the messages in a status, or none if it is of another kind.
+
+    A status is JSON with a whole Bluetooth frame, in hex.
+    """
+    try:
+        content = json.loads(payload)
+        params = content.get("params") or content
+        return decode_frame(bytes.fromhex(params["Ble"]))
+    except AttributeError, FrameError, KeyError, TypeError, ValueError:
+        return []
+
+
+class GhostBedCloudClient(BedClient):
+    """A connection to one bed over Wi-Fi.
+
+    Commands and state are the same as over Bluetooth.
+    """
+
+    def __init__(
+        self,
+        cloud: GhostBedCloud,
+        bed_id: str,
+        *,
+        subscriber: Subscriber | None = None,
+        now: Callable[[], datetime] = local_now,
+    ) -> None:
+        """Initialize the client."""
+        if not bed_id or set(bed_id) & set("+#/"):
+            raise ValueError("The bed's ID cannot be used in a topic")
+        super().__init__(now)
+        self._cloud = cloud
+        self._bed_id = bed_id
+        self._subscriber = subscriber or paho_subscriber()
+        self._subscription: Subscription | None = None
+        self._attempt = 0
+        self._first_report: asyncio.Future[None] | None = None
+        self._watchdog: asyncio.TimerHandle | None = None
+
+    @property
+    def connected(self) -> bool:
+        """Return whether the bed is reporting."""
+        return self._watchdog is not None
+
+    async def connect(self) -> None:
+        """Connect and wait for the bed's first status."""
+        async with self._connect_lock:
+            if self.connected:
+                return
+            await self._close()
+            # This also gets a new broker login, as they last for a day.
+            login = await self._cloud.broker_login()
+            self._state = BedState()
+            self._attempt += 1
+            attempt = self._attempt
+            loop = asyncio.get_running_loop()
+            self._first_report = first_report = loop.create_future()
+            try:
+                self._subscription = await self._subscriber(
+                    login,
+                    f"device/ghost/{self._bed_id}",
+                    lambda payload: self._on_message(attempt, payload),
+                    lambda: self._on_lost(attempt),
+                )
+                async with asyncio.timeout(_FIRST_REPORT_TIMEOUT):
+                    await first_report
+            except TimeoutError as err:
+                await self._close()
+                raise GhostBedConnectionError(
+                    "The bed is not reporting. Is its Wi-Fi on?"
+                ) from err
+            except BaseException:
+                await self._close()
+                raise
+            finally:
+                self._first_report = None
+        self._notify_listeners()
+
+    async def disconnect(self) -> None:
+        """Disconnect. This waits for a connect() in progress."""
+        async with self._connect_lock:
+            await self._close()
+
+    async def set_boost(self, side: Side, minutes: int) -> None:
+        """Boost one side. Zero turns it off."""
+        # Unlike over Bluetooth, the other side can be left out. That is safer, as
+        # a report from before the last command could still be on its way.
+        name = "l" if side is Side.LEFT else "r"
+        await self._send_fields(
+            {f"{name}BoostEn": str(int(minutes > 0)), f"{name}BoostLeft": str(minutes)}
+        )
+
+    async def set_climate_response(self, side: Side, response: ClimateResponse) -> None:
+        """Set one side's climate response."""
+        name = "l" if side is Side.LEFT else "r"
+        await self._send_fields({f"{name}Run": str(int(response))})
+
+    async def _send_fields(self, fields: dict[str, str]) -> None:
+        async with self._write_lock:
+            clock = to_fields(commands.sync_time(self._now()), now=self._now())
+            await self._set(clock | fields)
+
+    async def _write(self, *messages: RawMessage) -> None:
+        _LOGGER.debug("Sending %s", ", ".join(describe(m) for m in messages))
+        if fields := to_fields(*messages, now=self._now()):
+            await self._set(fields)
+
+    async def _set(self, fields: dict[str, str]) -> None:
+        if not self.connected:
+            raise GhostBedConnectionError("The bed is not connected")
+        await self._cloud.set_parameters(self._bed_id, fields)
+
+    def _on_message(self, attempt: int, payload: bytes) -> None:
+        if attempt != self._attempt or not (messages := status_messages(payload)):
+            return
+        if self._watchdog:
+            self._watchdog.cancel()
+        self._watchdog = asyncio.get_running_loop().call_later(
+            _REPORT_TIMEOUT, self._on_lost, attempt
+        )
+        self._receive(*messages)
+        if self._first_report and not self._first_report.done():
+            self._first_report.set_result(None)
+
+    def _on_lost(self, attempt: int) -> None:
+        # Ignore subscriptions that were closed on purpose or already replaced.
+        if attempt != self._attempt:
+            return
+        self._attempt += 1
+        if self._first_report and not self._first_report.done():
+            self._first_report.set_exception(
+                GhostBedConnectionError("The connection to the broker was lost")
+            )
+        # What is left of the subscription is closed by the next connect().
+        if self._stop_watching():
+            self._notify_listeners()
+
+    def _stop_watching(self) -> bool:
+        watchdog, self._watchdog = self._watchdog, None
+        if watchdog:
+            watchdog.cancel()
+        return watchdog is not None
+
+    async def _close(self) -> None:
+        self._attempt += 1
+        was_connected = self._stop_watching()
+        subscription, self._subscription = self._subscription, None
+        if subscription:
+            await subscription.close()
+        if was_connected:
+            self._notify_listeners()

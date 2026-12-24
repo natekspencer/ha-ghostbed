@@ -1,7 +1,7 @@
 # pyghostbed
 
-Bluetooth library for the GhostBed Climate Pro. It connects to the bed, sends
-commands and tracks its state.
+Library for the GhostBed Climate Pro. It connects to the bed over Bluetooth, or
+over Wi-Fi through GhostBed's cloud, sends commands and tracks its state.
 
 It is part of the GhostBed integration for now, but does not depend on Home
 Assistant or the rest of the integration. To use it by itself, copy this folder
@@ -72,9 +72,37 @@ supports writing without a response, that needs an MTU of at least 72.
 
 ## Over Wi-Fi
 
-This library does not use Wi-Fi, but this is how the app does. It was worked out
-from version 1.0.1 of the app and tested with `scripts/cloud_probe.py` on
-2026-12-23. Everything goes through GhostBed's servers. The app has no command
+`GhostBedCloudClient` works like `GhostBedClient`, with the same state and
+commands, but goes through GhostBed's servers. It also needs `aiohttp` and
+`paho-mqtt`. The integration does not use it yet.
+
+```python
+import aiohttp
+
+from pyghostbed.cloud import GhostBedCloud
+from pyghostbed.cloud_client import GhostBedCloudClient
+
+
+async def main(email: str, password: str) -> None:
+    async with aiohttp.ClientSession() as session:
+        cloud = GhostBedCloud(session, on_refresh_token=save)
+        await cloud.request_code(email)
+        await cloud.sign_in(email, password, input("Emailed code: "))
+        [bed, *_] = await cloud.beds()
+        client = GhostBedCloudClient(cloud, bed.id)
+        await client.connect()
+        print(client.state)
+        await client.disconnect()
+```
+
+Next time, pass the last token that was saved as `refresh_token` instead of
+signing in. Each one works only once, so always keep the newest.
+
+Only targets and turning a side off have been tested on a real bed this way. The
+other commands use the fields that the app sends.
+
+This is how the app uses Wi-Fi. It was worked out from version 1.0.1 of the app
+and tested with `scripts/cloud_probe.py` on 2026-12-23. The app has no command
 that changes the broker the bed uses.
 
 Calls are JSON sent with `POST` to `https://climate-pro-api.ghostbed.technology/`.
@@ -100,6 +128,7 @@ HTTP status. The token goes in `Authorization` as it is, without `Bearer`.
 - `lTemp` sets the left target and `lEnable` its power, as strings. The bed
   reported a new target after about 1.6 seconds. As over Bluetooth, setting a
   target turned the side on.
+- The fields of the other commands are in `cloud_commands.py`.
 - `deviceTime` is what the app sends: local time in seconds, less eight hours.
 - `setParameters` also has a `factory` field, which probably resets the bed.
 

@@ -1,6 +1,7 @@
-"""Bluetooth library for the GhostBed Climate Pro."""
+"""Library for the GhostBed Climate Pro."""
 
 from . import commands
+from .base import BedClient
 from .client import GhostBedClient
 from .const import (
     BOOST_MINUTES,
@@ -15,7 +16,12 @@ from .const import (
     TemperatureUnit,
     is_single_zone,
 )
-from .exceptions import FrameError, GhostBedConnectionError, GhostBedError
+from .exceptions import (
+    FrameError,
+    GhostBedAuthError,
+    GhostBedConnectionError,
+    GhostBedError,
+)
 from .frame import FrameDecoder, RawMessage, decode_frame, encode_frame
 from .messages import Message, parse_message
 from .schedule import Schedule
@@ -28,11 +34,13 @@ __all__ = [
     "SERVICE_UUID",
     "WRITE_UUID",
     "Action",
+    "BedClient",
     "BedState",
     "ClimateResponse",
     "ErrorCode",
     "FrameDecoder",
     "FrameError",
+    "GhostBedAuthError",
     "GhostBedClient",
     "GhostBedConnectionError",
     "GhostBedError",
