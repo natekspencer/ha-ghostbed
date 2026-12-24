@@ -117,7 +117,8 @@ device page or in the options of its entry:
 After a connection fails, Home Assistant leaves it for 5 minutes before trying to
 return to it, and for longer if it keeps failing. **Connection type** shows which one
 is in use. To forget your account, select **Reconfigure** and then **Remove the
-account**.
+account**. GhostBed can only end all sign-ins of an account at once, so Home Assistant
+does not do that then.
 
 ## 📸 Screenshots
 

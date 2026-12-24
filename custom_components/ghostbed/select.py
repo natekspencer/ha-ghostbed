@@ -79,5 +79,5 @@ class GhostBedConnectionSelect(GhostBedEntity, SelectEntity):
 
     @override
     async def async_select_option(self, option: str) -> None:
-        """Set the preference. Changing the connection happens afterwards."""
-        self.coordinator.async_set_preference(ConnectionPreference(option))
+        """Set the preference, and change the connection."""
+        await self.coordinator.async_set_preference(ConnectionPreference(option))

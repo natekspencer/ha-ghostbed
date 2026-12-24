@@ -24,6 +24,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.ghostbed.const import (
@@ -198,6 +199,40 @@ async def test_preference(
     assert both.options == {CONF_CONNECTION: "bluetooth_only"}
 
 
+@pytest.mark.parametrize("option", ["prefer_wifi", "wifi_only"])
+async def test_preference_while_signed_out(
+    hass: HomeAssistant,
+    bed: SimulatedBed,
+    cloud: FakeCloud,
+    both: MockConfigEntry,
+    option: str,
+) -> None:
+    """Choosing Wi-Fi when GhostBed ended the sign-in asks to sign in again."""
+    advertise(hass, bed)
+    await _set_up(hass, both)
+    cloud.valid.clear()
+    with pytest.raises(HomeAssistantError, match="Sign in again"):
+        await _prefer(hass, option)
+    await _settle(hass)
+    [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert flow["context"]["source"] == SOURCE_REAUTH
+    assert _state(hass, PREFERENCE) == option
+
+
+async def test_preference_not_working(
+    hass: HomeAssistant, bed: SimulatedBed, cloud: FakeCloud, both: MockConfigEntry
+) -> None:
+    """Choosing a connection that does not work says why, and is kept."""
+    advertise(hass, bed)
+    await _set_up(hass, both)
+    cloud.online = False
+    with pytest.raises(HomeAssistantError, match="over Wi-Fi: Could not reach"):
+        await _prefer(hass, "prefer_wifi")
+    assert _state(hass, PREFERENCE) == "prefer_wifi"
+    assert _state(hass) == "bluetooth"
+    assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+
+
 async def test_only_one(
     hass: HomeAssistant, bed: SimulatedBed, cloud: FakeCloud, both: MockConfigEntry
 ) -> None:
@@ -205,7 +240,9 @@ async def test_only_one(
     advertise(hass, bed)
     await _set_up(hass, both)
     cloud.online = False
-    await _prefer(hass, "wifi_only")
+    with pytest.raises(HomeAssistantError, match="over Wi-Fi"):
+        await _prefer(hass, "wifi_only")
+    await _settle(hass)
     assert not bed.connected
     assert _state(hass) == "disconnected"
     assert _state(hass, CLIMATE) == "unavailable"
