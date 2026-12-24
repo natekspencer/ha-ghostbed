@@ -114,7 +114,7 @@ device page or in the options of its entry:
 | --- | --- |
 | Prefer Bluetooth | Uses Wi-Fi only while Bluetooth does not work |
 | Prefer Wi-Fi | Uses Bluetooth only while Wi-Fi does not work |
-| Bluetooth only | Never controls the bed over Wi-Fi, but still checks your account every night |
+| Bluetooth only | Never controls the bed over Wi-Fi, but still uses your account for sleep reports |
 | Wi-Fi only | Never connects over Bluetooth |
 
 After a connection fails, Home Assistant leaves it for 5 minutes before trying to
