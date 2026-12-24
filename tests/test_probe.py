@@ -137,3 +137,43 @@ async def test_interrupted_while_restoring(
     with pytest.raises(asyncio.CancelledError):
         await task
     assert bed.state == before
+
+
+async def test_other_side_is_left_alone(bed: FakeBed) -> None:
+    """Changes to the other side during a nudge are kept, also if new."""
+    unknown = SideState()
+    bed.state = replace(bed.state, right=unknown)
+    changed = SideState(target_temperature=75, power=True)
+
+    async def send(message: RawMessage) -> None:
+        await bed.send(message)
+        bed.state = replace(bed.state, right=changed)
+
+    left = bed.state.left
+    assert await probe._nudge("left", send, bed.wait_for, lambda: bed.state)
+    assert (bed.state.left, bed.state.right) == (left, changed)
+
+
+async def test_unknown_power(bed: FakeBed) -> None:
+    """Nothing is changed if the power could not be put back."""
+    unknown = SideState(target_temperature=80)
+    bed.state = before = replace(bed.state, left=unknown)
+    assert not await probe._nudge("left", bed.send, bed.wait_for, lambda: bed.state)
+    assert not await bed.switch_unit()
+    assert bed.state == before
+
+
+async def test_interrupted_twice(
+    bed: FakeBed, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Giving up on the restore as well says so."""
+    monkeypatch.setattr(probe, "_SETTLE_SECONDS", 10)
+    task = asyncio.create_task(
+        probe._nudge("left", bed.send, bed.wait_for, lambda: bed.state)
+    )
+    for _ in range(2):
+        await asyncio.sleep(0.01)
+        task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert "CHECK THE BED" in capsys.readouterr().out

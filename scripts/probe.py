@@ -231,7 +231,7 @@ async def _nudge(
     side = Side[side_name.upper()]
     if not await wait_for(
         "status received",
-        lambda s: s.unit is not None and s.side(side).target_temperature is not None,
+        lambda s: s.unit is not None and _is_known(s, side),
     ):
         return False
     unit = get_state().unit
@@ -245,7 +245,7 @@ async def _nudge(
     async def restore() -> bool:
         # Sent even if the change was not seen, as it could come late.
         await _try_send(send, commands.set_temperature(side, original, unit))
-        return await _put_back(before, send, wait_for, get_state)
+        return await _put_back(before, (side,), send, wait_for, get_state)
 
     try:
         await send(commands.set_temperature(side, new, unit))
@@ -266,8 +266,17 @@ async def _finish(restore: Coroutine[Any, Any, bool]) -> bool:
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:
-        await task
+        try:
+            await task
+        except asyncio.CancelledError:
+            print("\nCHECK THE BED: stopped before it was as shown at the start\n")
         raise
+
+
+def _is_known(state: BedState, side: Side) -> bool:
+    """Return whether a side has reported all that has to be put back."""
+    values = state.side(side)
+    return values.target_temperature is not None and values.power is not None
 
 
 async def _try_send(send: Send, message: RawMessage) -> None:
@@ -279,24 +288,28 @@ async def _try_send(send: Send, message: RawMessage) -> None:
 
 
 async def _put_back(
-    before: BedState, send: Send, wait_for: WaitFor, get_state: Callable[[], BedState]
+    before: BedState,
+    sides: tuple[Side, ...],
+    send: Send,
+    wait_for: WaitFor,
+    get_state: Callable[[], BedState],
 ) -> bool:
-    """Put back both sides' targets and power, once the unit is right."""
+    """Put back the targets and power of sides, once the unit is right."""
     assert before.unit is not None
 
     def values(state: BedState) -> list[tuple[int | None, bool | None]]:
-        sides = (state.left, state.right)
-        return [(side.target_temperature, side.power) for side in sides]
+        states = [state.side(side) for side in sides]
+        return [(side.target_temperature, side.power) for side in states]
 
     await asyncio.sleep(_SETTLE_SECONDS)
-    for side in Side:
+    for side in sides:
         target = before.side(side).target_temperature
         if target is not None and get_state().side(side).target_temperature != target:
             print(f"\nSetting the {side.name} target back to {target}\n")
             await _try_send(send, commands.set_temperature(side, target, before.unit))
     # Setting a target turns its side on, so power goes last.
     await asyncio.sleep(_SETTLE_SECONDS)
-    for side in Side:
+    for side in sides:
         power = before.side(side).power
         if power is not None and get_state().side(side).power != power:
             print(f"\nTurning {side.name} {'on' if power else 'off'} again\n")
@@ -308,7 +321,8 @@ async def _put_back(
     if not restored:
         print(
             f"\nCHECK THE BED: it was in {before.unit.name}, with these targets"
-            f" and power by side: {values(before)}\n"
+            f" and power for {', '.join(side.name for side in sides)}:"
+            f" {values(before)}\n"
         )
     return restored
 
@@ -330,7 +344,7 @@ async def _switch_unit(
 
     if not await wait_for(
         "status received",
-        lambda s: s.unit is not None and None not in targets(s),
+        lambda s: s.unit is not None and all(_is_known(s, side) for side in Side),
     ):
         return False
     before = get_state()
@@ -352,7 +366,7 @@ async def _switch_unit(
             f"unit back to {original_unit.name}",
             lambda s: settings_reports() > reports and s.unit is original_unit,
         ):
-            return await _put_back(before, send, wait_for, get_state)
+            return await _put_back(before, tuple(Side), send, wait_for, get_state)
         print(f"\nCHECK THE BED: unit {original_unit.name}, targets {original}\n")
         return False
 
