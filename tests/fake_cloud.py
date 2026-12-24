@@ -38,6 +38,8 @@ class FakeCloud:
         self.valid: set[str] = set()
         self.sent: list[dict[str, str]] = []
         self.open = 0
+        self.topics: list[str] = []
+        self.renewing: asyncio.Event | None = None
         self.power = 0
         self.target = 80
         self._issued = 0
@@ -72,6 +74,8 @@ class FakeCloud:
                 if body["refreshToken"] not in self.valid:
                     return 401, "Unauthorized", None
                 self.valid.remove(body["refreshToken"])
+                if self.renewing:
+                    await self.renewing.wait()
                 return 200, "", self._tokens()
         if token != f"token{self._issued}":
             return 401, "Unauthorized", None
@@ -108,7 +112,7 @@ class FakeCloud:
         lost: Callable[[], None],
     ) -> FakeCloud:
         """Subscribe to the bed."""
-        assert topic == f"device/ghost/{BED['devId']}"
+        self.topics.append(topic)
         self._received, self._lost = received, lost
         self.open += 1
         if self.reporting:

@@ -142,10 +142,11 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
             entry.entry_id, BluetoothTroubles()
         )
         self._cloud: GhostBedCloud | None = None
-        if token := entry.data.get(CONF_REFRESH_TOKEN):
+        self._refresh_token: str | None = entry.data.get(CONF_REFRESH_TOKEN)
+        if self._refresh_token:
             self._cloud = GhostBedCloud(
                 async_get_clientsession(hass),
-                refresh_token=token,
+                refresh_token=self._refresh_token,
                 on_refresh_token=self._async_store_token,
             )
             if self._troubles.unreachable_since:
@@ -225,6 +226,9 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         await super().async_shutdown()
         for client in self._clients.values():
             await client.disconnect()
+        if self._cloud:
+            # Its token is stored for the next coordinator.
+            await self._cloud.wait_until_renewed()
 
     @override
     async def _async_update_data(self) -> BedState:
@@ -497,8 +501,12 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
     def _async_store_token(self, token: str) -> None:
         """Keep the newest token, as each one works only once."""
         entries = self.hass.config_entries
-        # A renewal finishes even if the entry is removed in the meantime.
-        if entries.async_get_entry(self.config_entry.entry_id):
+        replaced, self._refresh_token = self._refresh_token, token
+        # In the meantime, the entry could be removed or the user sign in again.
+        if (
+            entries.async_get_entry(self.config_entry.entry_id)
+            and self.config_entry.data.get(CONF_REFRESH_TOKEN) == replaced
+        ):
             entries.async_update_entry(
                 self.config_entry,
                 data={**self.config_entry.data, CONF_REFRESH_TOKEN: token},

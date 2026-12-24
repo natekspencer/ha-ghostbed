@@ -164,6 +164,14 @@ class GhostBedCloud:
             self._renewal = asyncio.create_task(self._request_renewal())
         return await asyncio.shield(self._renewal)
 
+    async def wait_until_renewed(self) -> None:
+        """Wait for a renewal in progress, if any, before the token is used elsewhere.
+
+        Otherwise, whoever uses it next could have the one that was just used up.
+        """
+        if self._renewal:
+            await asyncio.wait({self._renewal})
+
     async def _request_renewal(self) -> str:
         if not self._refresh_token:
             raise GhostBedAuthError("Not signed in")
