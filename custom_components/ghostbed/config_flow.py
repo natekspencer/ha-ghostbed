@@ -17,7 +17,6 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
-    FlowType,
     OptionsFlowWithReload,
 )
 from homeassistant.const import (
@@ -103,6 +102,14 @@ def _is_same_bed(
     )
 
 
+def _is_bed_in_range(bed: CloudBed, info: BluetoothServiceInfoBleak) -> bool:
+    """Return whether a bed on the account is one that was found over Bluetooth."""
+    return _cloud_address(bed) == info.address or (
+        bed.bluetooth_name == info.name
+        and _UNIQUE_NAME.fullmatch(info.name) is not None
+    )
+
+
 def _cloud_title(bed: CloudBed) -> str:
     return bed.name or human_readable_name(
         "Climate Pro", bed.bluetooth_name or "", _cloud_address(bed)
@@ -138,7 +145,6 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         self._selected: BluetoothServiceInfoBleak | None = None
         self._cloud: GhostBedCloud | None = None
         self._cloud_beds: dict[str, CloudBed] = {}
-        self._sign_in_next = False
         self._email = ""
         self._password = ""
 
@@ -240,40 +246,27 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         assert self._selected
         return self.async_show_menu(
             step_id="add_account",
-            menu_options=["sign_in", "skip"],
+            menu_options=["cloud", "skip"],
             description_placeholders={"name": _title(self._selected)},
         )
 
-    async def async_step_sign_in(
+    async def async_step_not_on_account(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Add the bed, then continue with signing in.
-
-        The bed is added first so that it is there even if signing in fails.
-        """
-        self._sign_in_next = True
-        return await self.async_step_skip()
+        """Offer another account, or none, as the bed is not on this one."""
+        assert self._selected
+        return self.async_show_menu(
+            step_id="not_on_account",
+            menu_options=["cloud", "skip"],
+            description_placeholders={"name": _title(self._selected)},
+        )
 
     async def async_step_skip(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Add the bed."""
+        """Add the bed without an account."""
         assert self._selected
         return self._async_create_bed(self._selected)
-
-    @override
-    async def async_on_create_entry(self, result: ConfigFlowResult) -> ConfigFlowResult:
-        """Continue with signing in if the user chose to."""
-        if self._sign_in_next:
-            flow = await self.hass.config_entries.flow.async_init(
-                DOMAIN,
-                context={
-                    "source": SOURCE_RECONFIGURE,
-                    "entry_id": result["result"].entry_id,
-                },
-            )
-            result["next_flow"] = (FlowType.CONFIG_FLOW, flow["flow_id"])
-        return result
 
     async def async_step_cloud(
         self, user_input: dict[str, Any] | None = None
@@ -400,6 +393,11 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
                         reason="account_added" if is_new else "reconfigure_successful",
                     )
             return self.async_abort(reason="wrong_account")
+        if self._selected:
+            for bed in beds:
+                if _is_bed_in_range(bed, self._selected):
+                    return self._async_create_bed(self._selected, bed)
+            return await self.async_step_not_on_account()
         if not beds:
             return self.async_abort(reason="no_beds_on_account")
         self._cloud_beds = {
@@ -500,13 +498,21 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         await client.disconnect()
         return {}
 
-    def _async_create_bed(self, info: BluetoothServiceInfoBleak) -> ConfigFlowResult:
-        # It could have been added over Wi-Fi since it was found.
-        if self._is_configured(info.address, info.name):
+    def _async_create_bed(
+        self, info: BluetoothServiceInfoBleak, account_bed: CloudBed | None = None
+    ) -> ConfigFlowResult:
+        """Add a bed found over Bluetooth, and its account if there is one."""
+        # It could have been added in another way since it was found.
+        bed_id = account_bed.id if account_bed else None
+        if self._is_configured(info.address, info.name, bed_id):
             return self.async_abort(reason="already_configured")
+        data = {CONF_ADDRESS: info.address, CONF_LOCAL_NAME: info.name}
+        if account_bed:
+            data |= self._account_data(account_bed)
         return self.async_create_entry(
             title=_title(info),
-            data={CONF_ADDRESS: info.address, CONF_LOCAL_NAME: info.name},
+            data=data,
+            description="with_account" if account_bed else None,
         )
 
 
