@@ -26,7 +26,6 @@ from bleak import BleakClient, BleakScanner
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
-from bleak.exc import BleakError
 
 from custom_components.ghostbed.pyghostbed import (
     LOCAL_NAME_PREFIX,
@@ -238,8 +237,12 @@ async def _nudge(
     original = get_state().side(side).target_temperature
     assert unit is not None and original is not None
     new = original + 1 if original < unit.max_temperature else original - 1
-    print(f"\n{side.name} target is {original}, changing it to {new} and back\n")
     before = get_state()
+    power = "on" if before.side(side).power else "off"
+    print(
+        f"\n{side.name} is {power} with target {original} {unit.name},"
+        f" changing it to {new} and back\n"
+    )
     restored = False
 
     async def restore() -> bool:
@@ -283,7 +286,7 @@ async def _try_send(send: Send, message: RawMessage) -> None:
     """Send a message, carrying on with the rest of a restore if it fails."""
     try:
         await send(message)
-    except (BleakError, OSError) as err:
+    except Exception as err:  # Bleak can also raise those of its backends.
         print(f"\nFAILED to send {message.code:02X}: {err!r}\n")
 
 
@@ -356,7 +359,11 @@ async def _switch_unit(
         if original_unit is TemperatureUnit.FAHRENHEIT
         else TemperatureUnit.FAHRENHEIT
     )
-    print(f"\n{original_unit.name}, targets {original}. Switching to {other.name}\n")
+    power = [before.side(side).power for side in Side]
+    print(
+        f"\n{original_unit.name}, targets {original}, power {power}."
+        f" Switching to {other.name}\n"
+    )
     restored = False
 
     async def restore() -> bool:

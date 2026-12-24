@@ -29,6 +29,7 @@ class FakeBed:
         self.reports = 0
         self.drift = 0
         self.converts: tuple[str, ...] = ("left", "right")
+        self.error: Exception = BleakError("no")
         self.fail: Callable[[RawMessage], bool] = lambda _: False
 
     def _side(self, name: str, **changes: object) -> None:
@@ -38,7 +39,7 @@ class FakeBed:
     async def send(self, message: RawMessage) -> None:
         """Handle a command."""
         if self.fail(message):
-            raise BleakError("no")
+            raise self.error
         payload = message.payload
         match message.code:
             case Code.TEMPERATURE:
@@ -100,13 +101,18 @@ async def test_only_one_target_converts(bed: FakeBed) -> None:
     assert bed.state == before
 
 
-async def test_restore_fails(bed: FakeBed, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("error", [BleakError("no"), RuntimeError("backend")])
+async def test_restore_fails(
+    bed: FakeBed, capsys: pytest.CaptureFixture[str], error: Exception
+) -> None:
     """If the unit cannot be put back, the user is told."""
+    bed.error = error
     bed.fail = lambda message: bed.reports == 1
     assert not await bed.switch_unit()
     output = capsys.readouterr().out
     assert "FAILED to send 93" in output
     assert "CHECK THE BED: unit FAHRENHEIT" in output
+    assert "targets (80, 80), power [False, False]" in output
 
 
 async def test_interrupted(bed: FakeBed, monkeypatch: pytest.MonkeyPatch) -> None:
