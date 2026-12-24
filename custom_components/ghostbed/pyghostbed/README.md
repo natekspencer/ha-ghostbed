@@ -98,8 +98,14 @@ async def main(email: str, password: str) -> None:
 Next time, pass the last token that was saved as `refresh_token` instead of
 signing in. Each one works only once, so always keep the newest.
 
-Only targets and turning a side off have been tested on a real bed this way. The
-other commands use the fields that the app sends.
+Power, targets, climate response, timers, boost and sounds have been tested on the
+left side of a real bed this way, with `scripts/cloud_check.py`. Schedules, hygiene
+cycles, the unit and self-tests have not, and use the fields that the app sends.
+
+A command that the cloud accepts may still not take effect. In the first of two
+runs, a new target had not shown after 15 seconds, and boost took about that long.
+In the second, every command showed within 4 seconds. The client does not notice
+this yet, so check the state if it matters.
 
 This is how the app uses Wi-Fi. It was worked out from version 1.0.1 of the app
 and tested with `scripts/cloud_probe.py` on 2026-12-23. The app has no command
@@ -129,6 +135,10 @@ HTTP status. The token goes in `Authorization` as it is, without `Bearer`.
   reported a new target after about 1.6 seconds. As over Bluetooth, setting a
   target turned the side on.
 - The fields of the other commands are in `cloud_commands.py`.
+- After a command, a message with `"cmd": "setting"` arrives on the status topic.
+  In the second run, all 21 commands got one within 1.6 seconds. The next report
+  can still have the old value. It was not recorded in the run with the lost or
+  late target, so whether it proves that the bed got the command is not known.
 - `deviceTime` is what the app sends: local time in seconds, less eight hours.
 - `setParameters` also has a `factory` field, which probably resets the bed.
 
@@ -136,8 +146,8 @@ The status also has the bed's own readings, which suggest what two messages mean
 The first two bytes of `EA` look like each side's fan speed in percent, and bytes
 6 and 7 of `E9` like a fan's speed in RPM.
 
-Not known: how long an unused `refreshToken` lasts, and whether signing in
-affects the app.
+Signing in did not sign the app out. Not known: how long an unused `refreshToken`
+lasts.
 
 ## Seen on a real bed
 
