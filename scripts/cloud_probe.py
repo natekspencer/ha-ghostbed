@@ -435,7 +435,10 @@ async def nudge_left(bed: Bed, send: Send, recorder: Recorder) -> bool:
         try:
             restored = await asyncio.shield(restoring)
         except asyncio.CancelledError:
-            await restoring  # Finish, even if interrupted while restoring.
+            try:
+                await restoring  # Finish, even if interrupted while restoring.
+            except asyncio.CancelledError:
+                recorder.log("check", f"CHECK THE BED: it was {_settings(before)}")
             raise
     return seen and restored
 
@@ -444,7 +447,7 @@ async def _restore(bed: Bed, before: BedState, send: Send, recorder: Recorder) -
     async def attempt(fields: dict[str, str]) -> None:
         try:
             await send(fields)
-        except (CloudError, aiohttp.ClientError, OSError) as err:
+        except Exception as err:  # Whatever it is, the rest has to be sent.
             recorder.log("check", f"FAILED: sending {fields}: {type(err).__name__}")
 
     for _ in range(2):

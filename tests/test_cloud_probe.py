@@ -250,6 +250,26 @@ async def test_interrupted_restore_is_finished(monkeypatch: pytest.MonkeyPatch) 
     assert fake.power == [False, False]
 
 
+async def test_interrupted_twice(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Stopping the restore as well says how the bed was."""
+    monkeypatch.setattr(cloud_probe, "HOLD", 0)
+    monkeypatch.setattr(cloud_probe, "SETTLE", 10)
+    recorder = Recorder(None)
+    fake = FakeBed(Bed(recorder), (False, False))
+    task = asyncio.create_task(nudge_left(fake.bed, fake.send, recorder))
+    while len(fake.sent) < 2:
+        await asyncio.sleep(0.005)
+        fake.report()
+    for _ in range(2):
+        task.cancel()
+        await asyncio.sleep(0.005)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert "CHECK THE BED: it was ((80, False)" in capsys.readouterr().out
+
+
 def test_failed_recording_is_not_fatal(capsys: pytest.CaptureFixture[str]) -> None:
     """A full disk stops the recording, but not the script."""
     file = Mock(write=Mock(side_effect=OSError))
