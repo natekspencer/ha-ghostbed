@@ -340,9 +340,13 @@ async def test_reload_while_renewing(
     """Reloading waits for the new token, as the old one is used up."""
     reload = hass.async_create_task(hass.config_entries.async_reload(setup.entry_id))
     await asyncio.sleep(0.01)
-    assert not reload.done()
+    waiting = not reload.done()
+    # Home Assistant only waits ten seconds for these, so it has to be before them.
+    before_callbacks = bool(setup._on_unload)
     renewing.set()
     assert await reload
+    assert waiting
+    assert before_callbacks
     assert setup.state is ConfigEntryState.LOADED
     assert not hass.config_entries.flow.async_progress()
 
