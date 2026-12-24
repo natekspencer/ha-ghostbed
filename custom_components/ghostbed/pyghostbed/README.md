@@ -74,7 +74,7 @@ supports writing without a response, that needs an MTU of at least 72.
 
 `GhostBedCloudClient` works like `GhostBedClient`, with the same state and
 commands, but goes through GhostBed's servers. It also needs `aiohttp` and
-`paho-mqtt`. The integration does not use it yet.
+`paho-mqtt`.
 
 ```python
 import aiohttp

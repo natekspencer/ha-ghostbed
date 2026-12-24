@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import GhostBedConfigEntry
 from .entity import GhostBedEntity, GhostBedSideEntity
-from .pyghostbed import BedState, GhostBedClient, commands
+from .pyghostbed import BedClient, BedState, commands
 
 PARALLEL_UPDATES = 1
 
@@ -21,7 +21,7 @@ class GhostBedSwitchDescription(SwitchEntityDescription):
     """Describes a switch of a bed."""
 
     is_on_fn: Callable[[BedState], bool | None]
-    set_fn: Callable[[GhostBedClient, bool], Awaitable[None]]
+    set_fn: Callable[[BedClient, bool], Awaitable[None]]
 
 
 SWITCHES = (

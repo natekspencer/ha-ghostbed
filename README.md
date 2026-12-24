@@ -19,15 +19,19 @@
 # GhostBed Climate Pro for Home Assistant
 
 Home Assistant integration for the GhostBed Climate Pro mattress cover. It
-connects over Bluetooth, so it needs no account or internet connection.
+connects over Bluetooth, which needs no account or internet connection, or over
+Wi-Fi through GhostBed's servers.
 
-It has been tested on a two-zone Climate Pro with firmware 4.1.87.
+It has been tested on a two-zone Climate Pro with firmware 4.1.87. Wi-Fi is newer
+and less tested.
 
 ## Requirements
 
 - Home Assistant 2026.10 or later.
-- A Bluetooth adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html)
+- For Bluetooth, an adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html)
   in range of the bed. A proxy needs active connections turned on.
+- For Wi-Fi, a bed that is already on Wi-Fi in the GhostBed app, and the email
+  address and password of the account.
 
 <!-- BEGIN AUTO-GENERATED INSTALLATION -->
 
@@ -76,6 +80,22 @@ Alternatively:
 4. Follow the instructions to add the integration to your Home Assistant
 <!-- END AUTO-GENERATED INSTALLATION -->
 
+### Bluetooth or Wi-Fi
+
+When you add the integration yourself, it asks how to connect:
+
+- **Bluetooth** is recommended if the bed is in range. It is faster and keeps
+  working without the internet.
+- **Wi-Fi** works from anywhere, but only while GhostBed's servers do. Sign in with
+  your GhostBed account, then enter the code that GhostBed emails you.
+
+The password is not saved. Home Assistant keeps the email address and a token that
+stays signed in, and asks you to sign in again if GhostBed ends that. Diagnostics
+include neither.
+
+A bed can only be set up one way at a time. To switch, delete it from the
+integration and add it again.
+
 ## 📸 Screenshot
 
 <p align="center">
@@ -115,15 +135,18 @@ it in an automation.
 
 ## 💡 Good to know
 
-- Home Assistant stays connected to the bed, which is one of the four Bluetooth
-  connections the official app says the bed supports.
+- Over Bluetooth, Home Assistant stays connected to the bed, which is one of the
+  four connections the official app says the bed supports.
+- Over Wi-Fi, changes take a few seconds to show. A command that the bed does not
+  acknowledge is sent once more, then reported as failed.
 - The bed's clock is set from Home Assistant's time zone.
 - Schedule times and temperatures, the temperature unit, the self-test and sleep
   reports are only in the official app.
 
 ## Development
 
-`custom_components/ghostbed/pyghostbed` holds the Bluetooth protocol and client.
+`custom_components/ghostbed/pyghostbed` holds the protocol, and the Bluetooth and Wi-Fi
+clients.
 It does not depend on the rest of the integration, so that it can become a
 separate library later, along with `tests/pyghostbed`. Its
 [README](custom_components/ghostbed/pyghostbed/README.md) lists what still has to

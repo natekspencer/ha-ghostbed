@@ -3,10 +3,16 @@
     "abort": {
       "already_configured": "This bed is already set up",
       "already_in_progress": "This bed is already being set up",
-      "no_devices_found": "No beds found. Make sure that the bed has power, its Bluetooth is on, and it is in range of Home Assistant or a Bluetooth proxy."
+      "no_beds_on_account": "This account has no beds. Add the bed in the GhostBed app first.",
+      "no_devices_found": "No beds found. Make sure that the bed has power, its Bluetooth is on, and it is in range of Home Assistant or a Bluetooth proxy.",
+      "reauth_successful": "Signed in again",
+      "wrong_account": "The bed is not on this account"
     },
     "error": {
       "cannot_connect": "Could not connect to the bed",
+      "cannot_reach_cloud": "Could not reach GhostBed's servers. Try again.",
+      "invalid_auth": "GhostBed refused the sign-in. Check the password, then continue to get a new code.",
+      "refused": "GhostBed refused the request. Check the email address, or try again later.",
       "unknown": "Unexpected error"
     },
     "flow_title": "{name}",
@@ -14,12 +20,62 @@
       "bluetooth_confirm": {
         "description": "Do you want to set up {name}?"
       },
-      "user": {
+      "bluetooth_pick": {
         "data": {
           "address": "Bed"
         },
         "data_description": {
           "address": "The bed to set up"
+        }
+      },
+      "cloud": {
+        "title": "Sign in to GhostBed",
+        "description": "Sign in with the account that you use in the GhostBed app. GhostBed then emails you a code.",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        },
+        "data_description": {
+          "email": "The account's email address",
+          "password": "Only used to sign in, and not saved"
+        }
+      },
+      "cloud_pick": {
+        "data": {
+          "device_id": "Bed"
+        },
+        "data_description": {
+          "device_id": "The bed to set up. Its Wi-Fi must be on."
+        }
+      },
+      "code": {
+        "title": "Enter the code",
+        "description": "GhostBed emailed a code to {email}.",
+        "data": {
+          "code": "Code"
+        },
+        "data_description": {
+          "code": "The code from the email"
+        }
+      },
+      "find_beds": {
+        "description": "You are signed in, but your beds could not be loaded."
+      },
+      "reauth_confirm": {
+        "title": "Sign in to GhostBed again",
+        "description": "Enter the password for {email}. GhostBed then emails you a code.",
+        "data": {
+          "password": "Password"
+        },
+        "data_description": {
+          "password": "Only used to sign in, and not saved"
+        }
+      },
+      "user": {
+        "description": "Bluetooth is recommended if the bed is in range of Home Assistant or a Bluetooth proxy, as it works without the internet. Wi-Fi goes through GhostBed's servers and needs your GhostBed account.",
+        "menu_options": {
+          "bluetooth_pick": "Bluetooth (recommended)",
+          "cloud": "Wi-Fi"
         }
       }
     }
@@ -157,6 +213,9 @@
     },
     "device_not_found": {
       "message": "Could not find the bed: {reason}"
+    },
+    "signed_out": {
+      "message": "GhostBed signed Home Assistant out. Sign in again."
     }
   }
 }

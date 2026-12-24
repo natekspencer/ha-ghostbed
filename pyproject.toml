@@ -11,7 +11,7 @@ dependencies = []
 [dependency-groups]
 dev = [
     "mypy",
-    "paho-mqtt==2.1.0",  # For scripts/cloud_probe.py.
+    "paho-mqtt==2.1.0",  # As in manifest.json.
     "pytest-cov",
     "pytest-homeassistant-custom-component==0.13.375",
     "ruff",

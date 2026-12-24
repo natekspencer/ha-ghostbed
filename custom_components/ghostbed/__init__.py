@@ -3,7 +3,13 @@
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant
 
-from .coordinator import GhostBedConfigEntry, GhostBedCoordinator
+from .const import CONF_REFRESH_TOKEN
+from .coordinator import (
+    GhostBedBluetoothCoordinator,
+    GhostBedCloudCoordinator,
+    GhostBedConfigEntry,
+    GhostBedCoordinator,
+)
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -18,7 +24,11 @@ PLATFORMS = [
 
 async def async_setup_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> bool:
     """Set up a bed from a config entry."""
-    coordinator = GhostBedCoordinator(hass, entry)
+    coordinator: GhostBedCoordinator
+    if CONF_REFRESH_TOKEN in entry.data:
+        coordinator = GhostBedCloudCoordinator(hass, entry)
+    else:
+        coordinator = GhostBedBluetoothCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     coordinator.async_start()

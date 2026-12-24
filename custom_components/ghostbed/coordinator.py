@@ -1,7 +1,8 @@
-"""Coordinator that keeps a bed connected."""
+"""Coordinators that keep a bed connected."""
 
 import asyncio
 import logging
+from abc import abstractmethod
 from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import override
@@ -15,25 +16,31 @@ from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_ADDRESS
+from homeassistant.const import CONF_ADDRESS, CONF_DEVICE_ID
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_LOCAL_NAME, DOMAIN
+from .const import CONF_LOCAL_NAME, CONF_REFRESH_TOKEN, DOMAIN
 from .pyghostbed import (
+    BedClient,
     BedState,
+    GhostBedAuthError,
     GhostBedClient,
     GhostBedError,
     Side,
     commands,
     is_single_zone,
 )
+from .pyghostbed.cloud import GhostBedCloud
+from .pyghostbed.cloud_client import GhostBedCloudClient
 
 _LOGGER = logging.getLogger(__name__)
 
-# Beds are also reconnected as soon as they are seen. This is a fallback.
+# Over Bluetooth, beds are also reconnected as soon as they are seen.
 _RECONNECT_INTERVAL = timedelta(minutes=1)
 _STATUS_TIMEOUT = 5
 
@@ -60,24 +67,20 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         self.address: str = entry.data[CONF_ADDRESS]
         single_zone = is_single_zone(entry.data[CONF_LOCAL_NAME])
         self.sides = (Side.LEFT,) if single_zone else tuple(Side)
-        self.client: GhostBedClient | None = None
+        self.client: BedClient | None = None
         # Set while connecting, to wait for the bed's first report.
         self._reported: asyncio.Event | None = None
         self._shut_down = False
 
+    @abstractmethod
+    def _async_prepare_client(self) -> BedClient:
+        """Return the client, ready to connect. Raises UpdateFailed if it cannot."""
+
     @callback
     def async_start(self) -> None:
-        """Start watching for the bed and keeping its clock right."""
-        self.config_entry.async_on_unload(
-            bluetooth.async_register_callback(
-                self.hass,
-                self._async_seen,
-                BluetoothCallbackMatcher(address=self.address, connectable=True),
-                BluetoothScanningMode.PASSIVE,
-            )
-        )
-        # The clock is also set on connecting, but a connection can outlast a
-        # daylight saving change. This is after such changes happen.
+        """Start keeping the bed's clock right."""
+        # The clock is also set on connecting or with each command, but there may
+        # be neither after a daylight saving change. This is after they happen.
         self.config_entry.async_on_unload(
             async_track_time_change(
                 self.hass, self._async_sync_time, hour=4, minute=0, second=0
@@ -97,33 +100,24 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         """Connect if needed, and return the state."""
         if self.client and self.client.connected:
             return self.client.state
-        device = bluetooth.async_ble_device_from_address(
-            self.hass, self.address, connectable=True
-        )
-        if device is None:
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="device_not_found",
-                translation_placeholders={
-                    "reason": bluetooth.async_address_reachability_diagnostics(
-                        self.hass, self.address, BluetoothReachabilityIntent.CONNECTION
-                    )
-                },
-            )
+        client = self._async_prepare_client()
         if self.client is None:
-            self.client = GhostBedClient(device, now=dt_util.now)
-            self.client.subscribe(self._async_client_updated)
-        self.client.device = device
+            self.client = client
+            client.subscribe(self._async_client_updated)
 
         self._reported = asyncio.Event()
         try:
-            await self.client.connect()
+            await client.connect()
             # Carry on without it, as a bed may only report when values change.
             with suppress(TimeoutError):
                 async with asyncio.timeout(_STATUS_TIMEOUT):
                     await self._reported.wait()
-            if not self.client.connected:
+            if not client.connected:
                 raise GhostBedError("The connection was lost")
+        except GhostBedAuthError as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="signed_out"
+            ) from err
         except GhostBedError as err:
             raise UpdateFailed(
                 translation_domain=DOMAIN,
@@ -132,7 +126,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
             ) from err
         finally:
             self._reported = None
-        return self.client.state
+        return client.state
 
     @callback
     def _async_client_updated(self) -> None:
@@ -154,12 +148,6 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
             self._async_reconnect()
 
     @callback
-    def _async_seen(self, _: BluetoothServiceInfoBleak, __: BluetoothChange) -> None:
-        """Reconnect when the bed comes back into range."""
-        if not self._reported and not (self.client and self.client.connected):
-            self._async_reconnect()
-
-    @callback
     def _async_reconnect(self) -> None:
         self.config_entry.async_create_background_task(
             self.hass, self.async_request_refresh(), f"{self.name} reconnect"
@@ -169,5 +157,80 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         if self.client and self.client.connected:
             try:
                 await self.client.send(commands.sync_time(now))
+            except GhostBedAuthError:
+                self.config_entry.async_start_reauth(self.hass)
             except GhostBedError as err:
                 _LOGGER.debug("Could not set the clock of %s: %s", self.name, err)
+
+
+class GhostBedBluetoothCoordinator(GhostBedCoordinator):
+    """Keep a bed connected over Bluetooth."""
+
+    client: GhostBedClient | None
+
+    @override
+    @callback
+    def async_start(self) -> None:
+        """Also start watching for the bed."""
+        super().async_start()
+        self.config_entry.async_on_unload(
+            bluetooth.async_register_callback(
+                self.hass,
+                self._async_seen,
+                BluetoothCallbackMatcher(address=self.address, connectable=True),
+                BluetoothScanningMode.PASSIVE,
+            )
+        )
+
+    @override
+    def _async_prepare_client(self) -> GhostBedClient:
+        device = bluetooth.async_ble_device_from_address(
+            self.hass, self.address, connectable=True
+        )
+        if device is None:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="device_not_found",
+                translation_placeholders={
+                    "reason": bluetooth.async_address_reachability_diagnostics(
+                        self.hass, self.address, BluetoothReachabilityIntent.CONNECTION
+                    )
+                },
+            )
+        if self.client is None:
+            return GhostBedClient(device, now=dt_util.now)
+        self.client.device = device
+        return self.client
+
+    @callback
+    def _async_seen(self, _: BluetoothServiceInfoBleak, __: BluetoothChange) -> None:
+        """Reconnect when the bed comes back into range."""
+        if not self._reported and not (self.client and self.client.connected):
+            self._async_reconnect()
+
+
+class GhostBedCloudCoordinator(GhostBedCoordinator):
+    """Keep a bed connected over Wi-Fi, through GhostBed's cloud."""
+
+    @override
+    def _async_prepare_client(self) -> BedClient:
+        if self.client:
+            return self.client
+        data = self.config_entry.data
+        cloud = GhostBedCloud(
+            async_get_clientsession(self.hass),
+            refresh_token=data[CONF_REFRESH_TOKEN],
+            on_refresh_token=self._async_store_token,
+        )
+        return GhostBedCloudClient(cloud, data[CONF_DEVICE_ID], now=dt_util.now)
+
+    @callback
+    def _async_store_token(self, token: str) -> None:
+        """Keep the newest token, as each one works only once."""
+        entries = self.hass.config_entries
+        # A renewal finishes even if the entry is removed in the meantime.
+        if entries.async_get_entry(self.config_entry.entry_id):
+            entries.async_update_entry(
+                self.config_entry,
+                data={**self.config_entry.data, CONF_REFRESH_TOKEN: token},
+            )
