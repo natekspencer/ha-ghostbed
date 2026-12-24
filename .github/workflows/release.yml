@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set version number
+        shell: bash
+        run: |
+          yq -i -o json '.version="${{ github.event.release.tag_name }}"' \
+            "${{ github.workspace }}/custom_components/ghostbed/manifest.json"
+
+      - name: ZIP integration directory
+        shell: bash
+        run: |
+          cd "${{ github.workspace }}/custom_components/ghostbed"
+          zip ghostbed.zip -r ./
+
+      - name: Upload ZIP file to release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ${{ github.workspace }}/custom_components/ghostbed/ghostbed.zip

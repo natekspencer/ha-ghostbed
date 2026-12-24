@@ -7,9 +7,9 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ghostbed.const import CONF_LOCAL_NAME
+from tests.common import MockConfigEntry
 from tests.pyghostbed.simulator import SimulatedBed
 
 from .conftest import advertise

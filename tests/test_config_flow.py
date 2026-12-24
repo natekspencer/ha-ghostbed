@@ -7,10 +7,10 @@ from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ghostbed.const import CONF_LOCAL_NAME, DOMAIN
 from custom_components.ghostbed.pyghostbed import SERVICE_UUID
+from tests.common import MockConfigEntry
 from tests.pyghostbed.simulator import SimulatedBed
 
 from .conftest import advertise, service_info

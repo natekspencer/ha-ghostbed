@@ -137,6 +137,11 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy
 ```
 
+To release, publish a GitHub release tagged with the version, such as `0.1.0`.
+The release workflow writes that version into `manifest.json` and attaches
+`ghostbed.zip`, which the Marketplace and HACS install. The version in the
+repository stays `0.0.0`.
+
 ### Simulated bed
 
 `tests/pyghostbed/simulator.py` stands in for a bed in the tests and the first

@@ -26,7 +26,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> 
     async def _stop(_: Event) -> None:
         await coordinator.async_shutdown()
 
-    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop))
+    # Not async_listen_once, whose removal on unload fails once it has fired.
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _stop))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

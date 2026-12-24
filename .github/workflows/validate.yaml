@@ -1,0 +1,52 @@
+name: Validate repo
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  schedule:
+    # Daily, to catch new Home Assistant releases and betas
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+    inputs:
+      homeassistant-version:
+        description: Also test this Home Assistant version (e.g. 2026.8.0)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hassfest:
+    name: Validate with hassfest
+    runs-on: "ubuntu-latest"
+    steps:
+      - uses: "actions/checkout@v7"
+        with:
+          persist-credentials: false
+      - uses: "home-assistant/actions/hassfest@master"
+  hacs:
+    name: Validate with HACS
+    runs-on: "ubuntu-latest"
+    steps:
+      - uses: "hacs/action@main"
+        with:
+          category: "integration"
+  compatibility:
+    name: Compatibility
+    permissions:
+      actions: read
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: natekspencer/ha-custom-integration-actions/.github/workflows/compatibility.yml@v0
+    with:
+      homeassistant-version: ${{ inputs.homeassistant-version }}
+    secrets:
+      BUMP_PR_TOKEN: ${{ secrets.BUMP_PR_TOKEN }}

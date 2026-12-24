@@ -6,7 +6,8 @@ import pytest
 from homeassistant.components.brands.const import ALLOWED_IMAGES
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
+
+from tests.common import ClientSessionGenerator
 
 BRAND = Path(__file__).parent.parent / "custom_components" / "ghostbed" / "brand"
 
