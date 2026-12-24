@@ -32,6 +32,7 @@ class FakeCloud:
     def __init__(self) -> None:
         """Initialize the cloud."""
         self.beds: list[dict[str, Any]] = [dict(BED)]
+        self.email = EMAIL
         self.online = True
         self.reporting = True
         self.codes_sent = 0
@@ -67,12 +68,13 @@ class FakeCloud:
         body = body or {}
         match path.removeprefix("ghost/"):
             case "login/sendVerifyCode":
-                if body["email"] != EMAIL:
+                if body["email"] != self.email:
                     return 400, "Unknown email", None
                 self.codes_sent += 1
                 return 200, "", None
             case "login/login":
-                if (body["password"], body["verifyCode"]) != (PASSWORD, CODE):
+                given = (body["emailName"], body["password"], body["verifyCode"])
+                if given != (self.email, PASSWORD, CODE):
                     return 400, "Invalid parameters", None
                 return 200, "", self._tokens()
             case "login/refresh":

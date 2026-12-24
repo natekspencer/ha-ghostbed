@@ -389,12 +389,12 @@ async def test_offline(
 
 
 async def _reauth(
-    hass: HomeAssistant, entry: MockConfigEntry, code: str = CODE
+    hass: HomeAssistant, entry: MockConfigEntry, code: str = CODE, email: str = EMAIL
 ) -> ConfigFlowResult:
     [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert flow["context"]["source"] == SOURCE_REAUTH
     assert flow["step_id"] == "reauth_confirm"
-    result = await _next(hass, flow, {CONF_PASSWORD: PASSWORD})
+    result = await _next(hass, flow, {CONF_EMAIL: email, CONF_PASSWORD: PASSWORD})
     assert result["step_id"] == "code"
     return await _next(hass, result, {CONF_CODE: code})
 
@@ -419,6 +419,25 @@ async def test_signed_out(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
     assert hass.config_entries.async_loaded_entries(DOMAIN) == [entry]
+    assert {entry.data[CONF_REFRESH_TOKEN]} == cloud.valid
+
+
+async def test_signed_out_new_email(
+    hass: HomeAssistant, cloud: FakeCloud, entry: MockConfigEntry
+) -> None:
+    """The email address is filled in, and can be changed if the account's was."""
+    cloud.sign_out()
+    cloud.email = "rested@example.com"
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    form = await hass.config_entries.flow.async_configure(flow["flow_id"])
+    assert form["data_schema"] is not None
+    assert form["data_schema"]({CONF_PASSWORD: PASSWORD})[CONF_EMAIL] == EMAIL
+
+    result = await _reauth(hass, entry, email=cloud.email)
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_EMAIL] == "rested@example.com"
     assert {entry.data[CONF_REFRESH_TOKEN]} == cloud.valid
 
 
