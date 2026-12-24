@@ -212,6 +212,26 @@ async def test_interrupted(bed: FakeBed) -> None:
     await client.disconnect()
 
 
+async def test_interrupted_while_restoring(bed: FakeBed) -> None:
+    """Stopping while putting things back does not stop that."""
+    restoring = asyncio.Event()
+
+    def hook(_: dict[str, str]) -> None:
+        if len(check.results) == 8:  # All steps are done.
+            restoring.set()
+
+    check, client = await _check(bed)
+    bed.hook = hook
+    task = asyncio.create_task(check.run())
+    await restoring.wait()
+    assert bed.values["lEnable"] == 1
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert bed.values == START
+    await client.disconnect()
+
+
 @pytest.mark.parametrize("field", ["lEnable", "rEnable", "rWorkTime", "lBoost"])
 async def test_not_while_in_use(bed: FakeBed, field: str) -> None:
     """Nothing is sent if a side is on."""
