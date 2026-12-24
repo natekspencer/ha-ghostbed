@@ -35,14 +35,18 @@ def describe_changes(old: BedState, new: BedState) -> list[str]:
     What is not known yet in the new state is left out.
     """
     return [
-        *_changes("left ", old.left, new.left, new.unit),
-        *_changes("right ", old.right, new.right, new.unit),
-        *_changes("", old, new, new.unit),
+        *_changes("left ", old.left, new.left, old.unit, new.unit),
+        *_changes("right ", old.right, new.right, old.unit, new.unit),
+        *_changes("", old, new, old.unit, new.unit),
     ]
 
 
 def _changes[T: (BedState, SideState)](
-    prefix: str, old: T, new: T, unit: TemperatureUnit | None
+    prefix: str,
+    old: T,
+    new: T,
+    old_unit: TemperatureUnit | None,
+    unit: TemperatureUnit | None,
 ) -> Iterator[str]:
     for field in fields(new):
         name = field.name
@@ -63,8 +67,12 @@ def _changes[T: (BedState, SideState)](
         elif before is None and name != "boost_remaining":
             yield f"{label} {_text(name, after)}{_suffix(name, after, unit)}"
         else:
-            text = f"{_text(name, before)} → {_text(name, after)}"
-            yield f"{label} {text}{_suffix(name, after, unit)}"
+            suffix = _suffix(name, after, unit)
+            old_suffix = _suffix(name, before, old_unit)
+            if name in _MINUTES or old_suffix == suffix:
+                old_suffix = ""  # Once is enough.
+            before, after = _text(name, before), _text(name, after)
+            yield f"{label} {before}{old_suffix} → {after}{suffix}"
 
 
 def _suffix(name: str, value: Any, unit: TemperatureUnit | None) -> str:
