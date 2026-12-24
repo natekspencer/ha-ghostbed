@@ -11,6 +11,10 @@
       "service_uuid": "8653000a-43e6-47b7-9cb0-5fc21d4ae340"
     }
   ],
+  "categories": [
+    "climate",
+    "health_wellbeing"
+  ],
   "codeowners": [
     "@natekspencer"
   ],
