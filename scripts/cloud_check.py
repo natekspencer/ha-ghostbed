@@ -182,7 +182,7 @@ class Check:
         self._recorder.log("send", what)
         try:
             await send()
-        except GhostBedError as err:
+        except Exception as err:  # Whatever it is, the rest has to be undone.
             self._recorder.log("check", f"FAILED: {what}: {type(err).__name__}")
             return False
         self._recorder.log("send", "done")
@@ -280,7 +280,10 @@ class Check:
             try:
                 restored = await asyncio.shield(restoring)
             except asyncio.CancelledError:
-                await restoring  # Finish, even if interrupted while restoring.
+                try:
+                    await restoring  # Finish, even if interrupted while restoring.
+                except asyncio.CancelledError:
+                    self._recorder.log("check", f"CHECK THE BED: it was {start}")
                 raise
         self.results["everything as before"] = restored
         return all(self.results.values())
