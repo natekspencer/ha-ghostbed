@@ -11,6 +11,7 @@ dependencies = []
 [dependency-groups]
 dev = [
     "mypy",
+    "paho-mqtt==2.1.0",  # For scripts/cloud_probe.py.
     "pytest-cov",
     "pytest-homeassistant-custom-component==0.13.375",
     "ruff",
@@ -40,6 +41,7 @@ addopts = "-p no:respx"
 [tool.mypy]
 strict = true
 implicit_reexport = true
+explicit_package_bases = true
 packages = ["custom_components.ghostbed", "scripts", "tests"]
 
 [[tool.mypy.overrides]]
