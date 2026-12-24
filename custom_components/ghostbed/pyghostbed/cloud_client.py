@@ -233,6 +233,8 @@ class GhostBedCloudClient(BedClient):
                 )
                 async with asyncio.timeout(_FIRST_REPORT_TIMEOUT):
                     await first_report
+                if not self.connected:  # Lost again right after the report.
+                    raise GhostBedConnectionError("The connection was lost")
             except TimeoutError as err:
                 await self._close()
                 raise GhostBedConnectionError(
@@ -254,6 +256,7 @@ class GhostBedCloudClient(BedClient):
         """Boost one side. Zero turns it off."""
         # Unlike over Bluetooth, the other side can be left out. That is safer, as
         # a report from before the last command could still be on its way.
+        commands.set_boost(left_minutes=minutes, right_minutes=0)  # Checks the range.
         name = "l" if side is Side.LEFT else "r"
         await self._send_fields(
             {f"{name}BoostEn": str(int(minutes > 0)), f"{name}BoostLeft": str(minutes)}
@@ -293,7 +296,7 @@ class GhostBedCloudClient(BedClient):
         # It can arrive before the cloud's reply, so listen before sending.
         self._acknowledged = acknowledged = asyncio.get_running_loop().create_future()
         try:
-            await self._cloud.set_parameters(self._bed_id, fields | clock)
+            await self._request(fields | clock, acknowledged)
             await asyncio.wait({acknowledged}, timeout=_ACKNOWLEDGE_TIMEOUT)
             if not acknowledged.done() and await self._wait_if_quiet():
                 await asyncio.wait({acknowledged}, timeout=_CATCH_UP)
@@ -304,6 +307,24 @@ class GhostBedCloudClient(BedClient):
         finally:
             self._acknowledged = None
         raise GhostBedConnectionError("The connection was lost during a command")
+
+    async def _request(
+        self, fields: dict[str, str], acknowledged: asyncio.Future[bool]
+    ) -> None:
+        """Send fields to the cloud, giving up if the connection is lost."""
+        request = asyncio.ensure_future(
+            self._cloud.set_parameters(self._bed_id, fields)
+        )
+        try:
+            either: set[asyncio.Future[Any]] = {request, acknowledged}
+            await asyncio.wait(either, return_when=asyncio.FIRST_COMPLETED)
+            # If it was lost, this is left for the caller to report.
+            if request.done() or acknowledged.result():
+                await request
+        finally:
+            if not request.done():
+                request.cancel()
+                await asyncio.wait({request})
 
     async def _wait_if_quiet(self) -> bool:
         """If the bed is silent, wait for it. Returns whether it was heard again."""
