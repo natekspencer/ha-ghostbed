@@ -415,7 +415,8 @@ async def nudge_left(bed: Bed, send: Send, recorder: Recorder) -> bool:
         return False
     before = bed.state
     for side in (before.left, before.right):
-        if side.hygiene_running or side.timer_remaining or side.boost_remaining:
+        boosting = side.boost_remaining is not None  # 0 in its last minute.
+        if side.hygiene_running or side.timer_remaining or boosting:
             recorder.log("check", "FAILED: a cycle, timer or boost is running")
             return False
     target = before.left.target_temperature
@@ -458,10 +459,9 @@ async def _restore(bed: Bed, before: BedState, send: Send, recorder: Recorder) -
                 await attempt({f"{key}Temp": str(target)})
         # Setting a target can turn a side on, so power goes last.
         await asyncio.sleep(SETTLE)
+        # Also sent if a side seems off, as its last report could be missing.
         for side, key in ((Side.LEFT, "l"), (Side.RIGHT, "r")):
-            if before.side(side).power is False and (
-                side is Side.LEFT or bed.state.side(side).power
-            ):
+            if before.side(side).power is False:
                 await attempt({f"{key}Enable": "0"})
         await asyncio.sleep(SETTLE)
         if await bed.wait(
@@ -555,6 +555,9 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
                     bed, lambda fields: api.send(ids[0], fields), recorder
                 )
                 recorder.log("check", f"nudge {'passed' if passed else 'FAILED'}")
+                if failed.is_set():
+                    recorder.log("mqtt", "FAILED: not listening any more")
+                    return 1
                 return 0 if passed else 1
             recorder.log("mqtt", f"listening for {args.seconds:g} seconds")
             with suppress(TimeoutError):

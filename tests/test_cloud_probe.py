@@ -8,7 +8,12 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from custom_components.ghostbed.pyghostbed import RawMessage, encode_frame
+from custom_components.ghostbed.pyghostbed import (
+    BedState,
+    RawMessage,
+    SideState,
+    encode_frame,
+)
 from scripts import cloud_probe
 from scripts.cloud_probe import (
     Bed,
@@ -199,7 +204,21 @@ async def test_nudge_not_seen(monkeypatch: pytest.MonkeyPatch) -> None:
     """If the bed does not react, everything is still put back."""
     fake, passed = await _nudge(monkeypatch, (False, False), deaf=True)
     assert not passed
-    assert fake.sent == [{"lTemp": "81"}, {"lTemp": "80"}, {"lEnable": "0"}]
+    off = [{"lEnable": "0"}, {"rEnable": "0"}]
+    assert fake.sent == [{"lTemp": "81"}, {"lTemp": "80"}, *off]
+
+
+@pytest.mark.parametrize("minutes", [0, 60])
+async def test_nudge_refuses_a_boost(minutes: int) -> None:
+    """Nothing is sent while a boost is on, also in its last minute."""
+    recorder = Recorder(None)
+    fake = FakeBed(Bed(recorder), (False, False))
+    fake.bed.state = BedState(left=SideState(boost_remaining=minutes))
+    task = asyncio.create_task(nudge_left(fake.bed, fake.send, recorder))
+    await asyncio.sleep(0)
+    fake.report()
+    assert not await task
+    assert fake.sent == []
 
 
 async def test_failed_restore_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:

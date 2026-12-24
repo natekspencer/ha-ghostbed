@@ -27,6 +27,8 @@ class FakeBed:
         side = SideState(target_temperature=80, power=False)
         self.state = BedState(unit=FAHRENHEIT, left=side, right=side)
         self.reports = 0
+        self.climate_reports = 0
+        self.silent = False
         self.drift = 0
         self.converts: tuple[str, ...] = ("left", "right")
         self.error: Exception = BleakError("no")
@@ -49,13 +51,25 @@ class FakeBed:
                 for name, value in zip(("left", "right"), payload, strict=True):
                     if value != 0xFF:
                         self._side(name, power=bool(value))
-            case Code.SETTINGS:
+            case Code.SETTINGS if payload[1] != 0xFF:
                 unit = TemperatureUnit(payload[1])
                 self.state = replace(self.state, unit=unit)
                 self.reports += 1
                 for name in self.converts:
                     target = 26 if unit is CELSIUS else 80 + self.drift
                     self._side(name, target_temperature=target)
+
+    def count(self, code: Code) -> int:
+        """Count the reports. Those of the climate keep coming, unless silent."""
+        if code is Code.CLIMATE and not self.silent:
+            self.climate_reports += 1
+        return self.reports if code is Code.SETTINGS else self.climate_reports
+
+    async def nudge(self, side: str = "left") -> bool:
+        """Run the target test."""
+        return await probe._nudge(
+            side, self.send, self.wait_for, lambda: self.state, self.count
+        )
 
     async def wait_for(self, _: str, test: Callable[[BedState], bool]) -> bool:
         """Check the state, which is always current."""
@@ -64,7 +78,7 @@ class FakeBed:
     async def switch_unit(self) -> bool:
         """Run the unit test."""
         return await probe._switch_unit(
-            self.send, self.wait_for, lambda: self.state, lambda: self.reports
+            self.send, self.wait_for, lambda: self.state, self.count
         )
 
 
@@ -80,8 +94,17 @@ def bed(monkeypatch: pytest.MonkeyPatch) -> FakeBed:
 async def test_nudge(bed: FakeBed, side: str) -> None:
     """The side is off again after changing its target."""
     before = bed.state
-    assert await probe._nudge(side, bed.send, bed.wait_for, lambda: bed.state)
+    assert await bed.nudge(side)
     assert bed.state == before
+
+
+async def test_restore_needs_a_new_report(
+    bed: FakeBed, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What the bed reported before the restore does not confirm it."""
+    bed.silent = True
+    assert not await bed.nudge()
+    assert "CHECK THE BED" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("drift", [0, 1])
@@ -134,9 +157,7 @@ async def test_interrupted_while_restoring(
     """Stopping the script while it puts the bed back does not stop that."""
     before = bed.state
     monkeypatch.setattr(probe, "_SETTLE_SECONDS", 0.02)
-    task = asyncio.create_task(
-        probe._nudge("left", bed.send, bed.wait_for, lambda: bed.state)
-    )
+    task = asyncio.create_task(bed.nudge())
     await asyncio.sleep(0.01)
     assert bed.state.left.power
     task.cancel()
@@ -156,7 +177,7 @@ async def test_other_side_is_left_alone(bed: FakeBed) -> None:
         bed.state = replace(bed.state, right=changed)
 
     left = bed.state.left
-    assert await probe._nudge("left", send, bed.wait_for, lambda: bed.state)
+    assert await probe._nudge("left", send, bed.wait_for, lambda: bed.state, bed.count)
     assert (bed.state.left, bed.state.right) == (left, changed)
 
 
@@ -164,7 +185,7 @@ async def test_unknown_power(bed: FakeBed) -> None:
     """Nothing is changed if the power could not be put back."""
     unknown = SideState(target_temperature=80)
     bed.state = before = replace(bed.state, left=unknown)
-    assert not await probe._nudge("left", bed.send, bed.wait_for, lambda: bed.state)
+    assert not await bed.nudge()
     assert not await bed.switch_unit()
     assert bed.state == before
 
@@ -174,9 +195,7 @@ async def test_interrupted_twice(
 ) -> None:
     """Giving up on the restore as well says so."""
     monkeypatch.setattr(probe, "_SETTLE_SECONDS", 10)
-    task = asyncio.create_task(
-        probe._nudge("left", bed.send, bed.wait_for, lambda: bed.state)
-    )
+    task = asyncio.create_task(bed.nudge())
     for _ in range(2):
         await asyncio.sleep(0.01)
         task.cancel()
