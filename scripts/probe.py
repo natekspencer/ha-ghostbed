@@ -16,7 +16,7 @@ import json
 import sys
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +26,7 @@ from bleak import BleakClient, BleakScanner
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
+from bleak.exc import BleakError
 
 from custom_components.ghostbed.pyghostbed import (
     LOCAL_NAME_PREFIX,
@@ -46,6 +47,7 @@ from custom_components.ghostbed.pyghostbed.const import Code
 
 _WAIT_SECONDS = 15
 _HOLD_SECONDS = 5
+_SETTLE_SECONDS = 4  # For side effects to show.
 
 
 class Recorder:
@@ -237,6 +239,14 @@ async def _nudge(
     assert unit is not None and original is not None
     new = original + 1 if original < unit.max_temperature else original - 1
     print(f"\n{side.name} target is {original}, changing it to {new} and back\n")
+    before = get_state()
+    restored = False
+
+    async def restore() -> bool:
+        # Sent even if the change was not seen, as it could come late.
+        await _try_send(send, commands.set_temperature(side, original, unit))
+        return await _put_back(before, send, wait_for, get_state)
+
     try:
         await send(commands.set_temperature(side, new, unit))
         if not await wait_for(
@@ -246,13 +256,60 @@ async def _nudge(
             return False
         await asyncio.sleep(_HOLD_SECONDS)
     finally:
-        await send(commands.set_temperature(side, original, unit))
-        restored = await wait_for(
-            f"{side.name} target back to {original}",
-            lambda s: s.side(side).target_temperature == original,
+        restored = await _finish(restore())
+    return restored
+
+
+async def _finish(restore: Coroutine[Any, Any, bool]) -> bool:
+    """Restore the bed, also if interrupted while doing so."""
+    task = asyncio.create_task(restore)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await task
+        raise
+
+
+async def _try_send(send: Send, message: RawMessage) -> None:
+    """Send a message, carrying on with the rest of a restore if it fails."""
+    try:
+        await send(message)
+    except (BleakError, OSError) as err:
+        print(f"\nFAILED to send {message.code:02X}: {err!r}\n")
+
+
+async def _put_back(
+    before: BedState, send: Send, wait_for: WaitFor, get_state: Callable[[], BedState]
+) -> bool:
+    """Put back both sides' targets and power, once the unit is right."""
+    assert before.unit is not None
+
+    def values(state: BedState) -> list[tuple[int | None, bool | None]]:
+        sides = (state.left, state.right)
+        return [(side.target_temperature, side.power) for side in sides]
+
+    await asyncio.sleep(_SETTLE_SECONDS)
+    for side in Side:
+        target = before.side(side).target_temperature
+        if target is not None and get_state().side(side).target_temperature != target:
+            print(f"\nSetting the {side.name} target back to {target}\n")
+            await _try_send(send, commands.set_temperature(side, target, before.unit))
+    # Setting a target turns its side on, so power goes last.
+    await asyncio.sleep(_SETTLE_SECONDS)
+    for side in Side:
+        power = before.side(side).power
+        if power is not None and get_state().side(side).power != power:
+            print(f"\nTurning {side.name} {'on' if power else 'off'} again\n")
+            left, right = (power, None) if side is Side.LEFT else (None, power)
+            await _try_send(send, commands.set_power(left=left, right=right))
+    restored = await wait_for(
+        "targets and power back", lambda s: values(s) == values(before)
+    )
+    if not restored:
+        print(
+            f"\nCHECK THE BED: it was in {before.unit.name}, with these targets"
+            f" and power by side: {values(before)}\n"
         )
-        if not restored:
-            print(f"\nCHECK THE BED: {side.name} target may not be {original}\n")
     return restored
 
 
@@ -276,8 +333,9 @@ async def _switch_unit(
         lambda s: s.unit is not None and None not in targets(s),
     ):
         return False
-    original_unit = get_state().unit
-    original = targets(get_state())
+    before = get_state()
+    original_unit = before.unit
+    original = targets(before)
     assert original_unit is not None
     other = (
         TemperatureUnit.CELSIUS
@@ -285,34 +343,34 @@ async def _switch_unit(
         else TemperatureUnit.FAHRENHEIT
     )
     print(f"\n{original_unit.name}, targets {original}. Switching to {other.name}\n")
+    restored = False
+
+    async def restore() -> bool:
+        reports = settings_reports()
+        await _try_send(send, commands.set_temperature_unit(original_unit))
+        if await wait_for(
+            f"unit back to {original_unit.name}",
+            lambda s: settings_reports() > reports and s.unit is original_unit,
+        ):
+            return await _put_back(before, send, wait_for, get_state)
+        print(f"\nCHECK THE BED: unit {original_unit.name}, targets {original}\n")
+        return False
+
     try:
         await send(commands.set_temperature_unit(other))
         if not await wait_for(f"unit {other.name}", lambda s: s.unit is other):
             return False
-        if not await wait_for("targets changed", lambda s: targets(s) != original):
+        if not await wait_for(
+            "both targets changed",
+            lambda s: all(
+                new != old for new, old in zip(targets(s), original, strict=True)
+            ),
+        ):
             return False
         await asyncio.sleep(_HOLD_SECONDS)
         print(f"\nIn {other.name} the targets are {targets(get_state())}\n")
     finally:
-        reports = settings_reports()
-        await send(commands.set_temperature_unit(original_unit))
-        restored = await wait_for(
-            f"unit back to {original_unit.name}",
-            lambda s: settings_reports() > reports and s.unit is original_unit,
-        )
-        if restored:
-            # Give the targets a moment to come back in the original unit.
-            await wait_for("targets back", lambda s: targets(s) == original)
-            for side, value in zip((Side.LEFT, Side.RIGHT), original, strict=True):
-                if get_state().side(side).target_temperature != value:
-                    assert value is not None
-                    print(f"\n{side.name} target drifted, setting it back to {value}\n")
-                    await send(commands.set_temperature(side, value, original_unit))
-            restored = await wait_for(
-                f"targets back to {original}", lambda s: targets(s) == original
-            )
-        if not restored:
-            print(f"\nCHECK THE BED: unit {original_unit.name}, targets {original}\n")
+        restored = await _finish(restore())
     return restored
 
 
