@@ -10,6 +10,9 @@
       "reconfigure_successful": "Your changes were saved",
       "wrong_account": "The bed is not on this account"
     },
+    "create_entry": {
+      "with_account": "Bluetooth is used first, with Wi-Fi as a backup. To change this, use the connection preference on the bed's page."
+    },
     "error": {
       "cannot_connect": "Could not connect to the bed",
       "cannot_reach_cloud": "Could not reach GhostBed's servers. Try again.",
@@ -23,7 +26,7 @@
         "title": "Add your GhostBed account?",
         "description": "{name} works over Bluetooth without an account. If you sign in, it can also use Wi-Fi when Bluetooth does not work. You can also do this later.",
         "menu_options": {
-          "sign_in": "Sign in to GhostBed",
+          "cloud": "Sign in to GhostBed",
           "skip": "Continue without an account"
         }
       },
@@ -70,6 +73,14 @@
       },
       "find_beds": {
         "description": "You are signed in, but your beds could not be loaded."
+      },
+      "not_on_account": {
+        "title": "The bed is not on this account",
+        "description": "{name} is not on the account that you signed in to. Try another account, or continue without one.",
+        "menu_options": {
+          "cloud": "Sign in to another account",
+          "skip": "Continue without an account"
+        }
       },
       "reauth_confirm": {
         "title": "Sign in to GhostBed again",
