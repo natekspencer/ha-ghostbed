@@ -26,7 +26,6 @@ from bleak import BleakClient, BleakScanner
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
-from bleak.exc import BleakError
 
 from custom_components.ghostbed.pyghostbed import (
     LOCAL_NAME_PREFIX,
@@ -208,10 +207,12 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
         if args.set_clock:
             await send(commands.sync_time(datetime.now().astimezone()))
         await send(commands.request_status())
-        if args.nudge and not await _nudge(args.nudge, send, wait_for, lambda: state):
+        if args.nudge and not await _nudge(
+            args.nudge, send, wait_for, lambda: state, received_count.__getitem__
+        ):
             return 1
         if args.switch_unit and not await _switch_unit(
-            send, wait_for, lambda: state, lambda: received_count[Code.SETTINGS]
+            send, wait_for, lambda: state, received_count.__getitem__
         ):
             return 1
 
@@ -222,10 +223,16 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
 
 type Send = Callable[[RawMessage], Awaitable[None]]
 type WaitFor = Callable[[str, Callable[[BedState], bool]], Awaitable[bool]]
+# How many messages with a code have been received, to tell new reports from old.
+type Count = Callable[[Code], int]
 
 
 async def _nudge(
-    side_name: str, send: Send, wait_for: WaitFor, get_state: Callable[[], BedState]
+    side_name: str,
+    send: Send,
+    wait_for: WaitFor,
+    get_state: Callable[[], BedState],
+    count: Count,
 ) -> bool:
     """Raise a side's target by a degree, then put it back."""
     side = Side[side_name.upper()]
@@ -238,14 +245,18 @@ async def _nudge(
     original = get_state().side(side).target_temperature
     assert unit is not None and original is not None
     new = original + 1 if original < unit.max_temperature else original - 1
-    print(f"\n{side.name} target is {original}, changing it to {new} and back\n")
     before = get_state()
+    power = "on" if before.side(side).power else "off"
+    print(
+        f"\n{side.name} is {power} with target {original} {unit.name},"
+        f" changing it to {new} and back\n"
+    )
     restored = False
 
     async def restore() -> bool:
         # Sent even if the change was not seen, as it could come late.
         await _try_send(send, commands.set_temperature(side, original, unit))
-        return await _put_back(before, (side,), send, wait_for, get_state)
+        return await _put_back(before, (side,), send, wait_for, get_state, count)
 
     try:
         await send(commands.set_temperature(side, new, unit))
@@ -283,7 +294,7 @@ async def _try_send(send: Send, message: RawMessage) -> None:
     """Send a message, carrying on with the rest of a restore if it fails."""
     try:
         await send(message)
-    except (BleakError, OSError) as err:
+    except Exception as err:  # Bleak can also raise those of its backends.
         print(f"\nFAILED to send {message.code:02X}: {err!r}\n")
 
 
@@ -293,6 +304,7 @@ async def _put_back(
     send: Send,
     wait_for: WaitFor,
     get_state: Callable[[], BedState],
+    count: Count,
 ) -> bool:
     """Put back the targets and power of sides, once the unit is right."""
     assert before.unit is not None
@@ -311,12 +323,17 @@ async def _put_back(
     await asyncio.sleep(_SETTLE_SECONDS)
     for side in sides:
         power = before.side(side).power
-        if power is not None and get_state().side(side).power != power:
+        # Off is always sent, as the report of it turning on could be missing.
+        if power is False or get_state().side(side).power != power:
             print(f"\nTurning {side.name} {'on' if power else 'off'} again\n")
             left, right = (power, None) if side is Side.LEFT else (None, power)
             await _try_send(send, commands.set_power(left=left, right=right))
+    # Only a new report confirms it, as an earlier one could have been missed.
+    reports = count(Code.CLIMATE)
+    await _try_send(send, commands.request_status())
     restored = await wait_for(
-        "targets and power back", lambda s: values(s) == values(before)
+        "targets and power back",
+        lambda s: count(Code.CLIMATE) > reports and values(s) == values(before),
     )
     if not restored:
         print(
@@ -331,13 +348,9 @@ async def _switch_unit(
     send: Send,
     wait_for: WaitFor,
     get_state: Callable[[], BedState],
-    settings_reports: Callable[[], int],
+    count: Count,
 ) -> bool:
-    """Switch the bed to the other unit, see what it reports, then switch back.
-
-    settings_reports counts the settings messages received, so the restore is
-    only confirmed by one that arrives after it.
-    """
+    """Switch the bed to the other unit, see what it reports, then switch back."""
 
     def targets(state: BedState) -> tuple[int | None, int | None]:
         return state.left.target_temperature, state.right.target_temperature
@@ -356,17 +369,23 @@ async def _switch_unit(
         if original_unit is TemperatureUnit.FAHRENHEIT
         else TemperatureUnit.FAHRENHEIT
     )
-    print(f"\n{original_unit.name}, targets {original}. Switching to {other.name}\n")
+    power = [before.side(side).power for side in Side]
+    print(
+        f"\n{original_unit.name}, targets {original}, power {power}."
+        f" Switching to {other.name}\n"
+    )
     restored = False
 
     async def restore() -> bool:
-        reports = settings_reports()
+        reports = count(Code.SETTINGS)
         await _try_send(send, commands.set_temperature_unit(original_unit))
         if await wait_for(
             f"unit back to {original_unit.name}",
-            lambda s: settings_reports() > reports and s.unit is original_unit,
+            lambda s: count(Code.SETTINGS) > reports and s.unit is original_unit,
         ):
-            return await _put_back(before, tuple(Side), send, wait_for, get_state)
+            return await _put_back(
+                before, tuple(Side), send, wait_for, get_state, count
+            )
         print(f"\nCHECK THE BED: unit {original_unit.name}, targets {original}\n")
         return False
 

@@ -70,6 +70,46 @@ payload. Each length includes its own byte. The key is the same for every bed.
 Frames are written whole, and a schedule takes 69 bytes. If the bed only
 supports writing without a response, that needs an MTU of at least 72.
 
+## Over Wi-Fi
+
+This library does not use Wi-Fi, but this is how the app does. It was worked out
+from version 1.0.1 of the app and tested with `scripts/cloud_probe.py` on
+2026-12-23. Everything goes through GhostBed's servers. The app has no command
+that changes the broker the bed uses.
+
+Calls are JSON sent with `POST` to `https://climate-pro-api.ghostbed.technology/`.
+Replies are `{"code", "message", "data"}`, where code 200 is success whatever the
+HTTP status. The token goes in `Authorization` as it is, without `Bearer`.
+
+| Path | Body | Returns |
+| --- | --- | --- |
+| `ghost/login/sendVerifyCode` | `email`, `isNewUser` | Nothing, but emails a code |
+| `ghost/login/login` | `emailName`, `password`, `verifyCode` | `token`, `refreshToken`, `mqttCredentials` |
+| `ghost/login/refresh` | `refreshToken`, without `Authorization` | The same, all new |
+| `ghost/deviceBinding/getBinding` | None | The account's beds, with their `devId` |
+| `ghost/mqtt/credentials` | None | A broker login |
+| `ghost/ghostBedParameters/setParameters` | `devId`, `deviceTime` and the fields to set | Nothing |
+
+- Signing in without a code failed with code 400, `Invalid parameters`, both
+  times. Tokens last an hour, and broker logins 24 hours.
+- The broker uses TLS on port 8883. A bed's status is on `device/ghost/<devId>`,
+  and arrives about every 2.3 seconds without asking for it.
+- In a status, `params` has named fields such as `L_Temp`, and `Ble` with a whole
+  frame in hex. That frame had every message seen over Bluetooth except `50`.
+- `L_Curr_Temp` and other named temperatures have tenths of a degree.
+- `lTemp` sets the left target and `lEnable` its power, as strings. The bed
+  reported a new target after about 1.6 seconds. As over Bluetooth, setting a
+  target turned the side on.
+- `deviceTime` is what the app sends: local time in seconds, less eight hours.
+- `setParameters` also has a `factory` field, which probably resets the bed.
+
+The status also has the bed's own readings, which suggest what two messages mean.
+The first two bytes of `EA` look like each side's fan speed in percent, and bytes
+6 and 7 of `E9` like a fan's speed in RPM.
+
+Not known: how long an unused `refreshToken` lasts, and whether signing in
+affects the app.
+
 ## Seen on a real bed
 
 A two-zone bed (`GB_B2_…`) with firmware 4.1.87, on 2026-12-23:
