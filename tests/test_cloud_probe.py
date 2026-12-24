@@ -1,16 +1,23 @@
 """Test the cloud probe's decoding, and that it hides private values."""
 
+import asyncio
 import json
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
 
 from custom_components.ghostbed.pyghostbed import RawMessage, encode_frame
+from scripts import cloud_probe
 from scripts.cloud_probe import (
+    Bed,
     CloudError,
+    Recorder,
     broker_host,
+    command,
     describe,
     describe_status,
+    nudge_left,
     status_topic,
 )
 
@@ -24,9 +31,9 @@ def _status(params: dict[str, Any]) -> str:
 def test_status_is_decoded() -> None:
     """Frames and named fields are shown."""
     frame = encode_frame(RawMessage(0x93, bytes((1, 1, 1, 1))))
-    text = _status({"Ble": frame.hex(), "lTemp": "80"})
+    text = _status({"Ble": frame.hex(), "L_Temp": "80"})
     assert "Ble 93 01 01 01 01  SettingsMessage(" in text
-    assert "lTemp = '80'" in text
+    assert "L_Temp = '80'" in text
 
 
 @pytest.mark.parametrize("key", ["devId", "mac", "wifi", "devMsg", "somethingNew"])
@@ -81,3 +88,141 @@ def test_topics_have_no_wildcards() -> None:
     for bed_id in ("", "+", "#", "a/b"):
         with pytest.raises(CloudError):
             status_topic(bed_id)
+
+
+def test_command() -> None:
+    """A command has the bed, the time as the app sends it, and the fields."""
+    now = datetime(2026, 1, 2, 3, 4, tzinfo=timezone(timedelta(hours=-7)))
+    shifted = datetime(2026, 1, 1, 19, 4, tzinfo=UTC)
+    assert command("abc", {"lTemp": "81"}, now) == {
+        "devId": "abc",
+        "deviceTime": str(int(shifted.timestamp())),
+        "lTemp": "81",
+    }
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"factory": "1"},
+        {"lTemp": "80", "factory": "1"},
+        {"lEnable": "1"},
+        {"lTemp": "200"},
+        {"lTemp": ""},
+    ],
+)
+def test_command_refuses_the_rest(fields: dict[str, str]) -> None:
+    """Nothing but targets and turning off can be sent."""
+    with pytest.raises(CloudError):
+        command("abc", fields, datetime.now(UTC))
+
+
+class FakeBed:
+    """A bed that turns a side on when its target is set, as a real one does."""
+
+    def __init__(self, bed: Bed, power: tuple[bool, bool]) -> None:
+        """Initialize the bed."""
+        self.bed = bed
+        self.targets = [80, 80]
+        self.power = list(power)
+        self.sent: list[dict[str, str]] = []
+        self.deaf = False
+        self.also_right = False
+        self.fail_on: int | None = None
+
+    def report(self) -> None:
+        """Send a status."""
+        climate = bytes(
+            (*self.power, 70, self.targets[0], 70, self.targets[1], *bytes(6))
+        )
+        frame = encode_frame(RawMessage(0x93, bytes((1, 1, 1, 1))))
+        self.bed.received(json.dumps({"params": {"Ble": frame.hex()}}).encode())
+        frame = encode_frame(RawMessage(0xE7, climate))
+        self.bed.received(json.dumps({"params": {"Ble": frame.hex()}}).encode())
+
+    async def send(self, fields: dict[str, str]) -> None:
+        """Handle a command."""
+        self.sent.append(fields)
+        if len(self.sent) == self.fail_on:
+            raise CloudError("no")
+        if self.deaf:
+            return
+        for key, value in fields.items():
+            side = "lr".index(key[0])
+            if key.endswith("Temp"):
+                self.targets[side] = int(value)
+                self.power[side] = True
+                if self.also_right:
+                    self.power[1] = True
+            else:
+                self.power[side] = False
+
+
+async def _nudge(
+    monkeypatch: pytest.MonkeyPatch, power: tuple[bool, bool], **options: Any
+) -> tuple[FakeBed, bool]:
+    for name, seconds in (("WAIT", 0.1), ("HOLD", 0.02), ("SETTLE", 0.02)):
+        monkeypatch.setattr(cloud_probe, name, seconds)
+    recorder = Recorder(None)
+    fake = FakeBed(Bed(recorder), power)
+    for name, value in options.items():
+        setattr(fake, name, value)
+
+    async def report() -> None:
+        while True:
+            fake.report()
+            await asyncio.sleep(0.005)
+
+    task = asyncio.create_task(report())
+    try:
+        return fake, await nudge_left(fake.bed, fake.send, recorder)
+    finally:
+        task.cancel()
+
+
+@pytest.mark.parametrize("power", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize("also_right", [False, True])
+async def test_nudge_puts_everything_back(
+    monkeypatch: pytest.MonkeyPatch, power: tuple[bool, bool], also_right: bool
+) -> None:
+    """Targets and power end as they were."""
+    fake, passed = await _nudge(monkeypatch, power, also_right=also_right)
+    assert passed
+    assert fake.sent[:2] == [{"lTemp": "81"}, {"lTemp": "80"}]
+    assert fake.targets == [80, 80]
+    assert fake.power == list(power)
+
+
+async def test_nudge_not_seen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """If the bed does not react, everything is still put back."""
+    fake, passed = await _nudge(monkeypatch, (False, False), deaf=True)
+    assert not passed
+    assert fake.sent == [{"lTemp": "81"}, {"lTemp": "80"}, {"lEnable": "0"}]
+
+
+async def test_failed_restore_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed command while putting things back is sent again."""
+    fake, passed = await _nudge(monkeypatch, (False, False), fail_on=2)
+    assert passed
+    assert fake.targets == [80, 80]
+    assert fake.power == [False, False]
+
+
+async def test_interrupted_nudge_is_put_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stopping the script part way still puts everything back."""
+    monkeypatch.setattr(cloud_probe, "HOLD", 10)
+    monkeypatch.setattr(cloud_probe, "SETTLE", 0.02)
+    recorder = Recorder(None)
+    fake = FakeBed(Bed(recorder), (False, False))
+    task = asyncio.create_task(nudge_left(fake.bed, fake.send, recorder))
+    for step in range(100):
+        await asyncio.sleep(0.005)
+        fake.report()
+        if step == 10:
+            assert fake.targets == [81, 80]
+            task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert fake.targets == [80, 80]
+    assert fake.power == [False, False]
