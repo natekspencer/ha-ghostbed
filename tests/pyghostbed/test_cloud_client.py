@@ -256,6 +256,75 @@ async def test_never_acknowledged(
     await client.disconnect()
 
 
+@pytest.fixture
+def quiet(fast: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Take any pause as the bed being silent."""
+    monkeypatch.setattr(module, "_QUIET_AFTER", 0.01)
+    monkeypatch.setattr(module, "_CATCH_UP", 0.02)
+
+
+@pytest.mark.usefixtures("quiet")
+async def test_silent_bed_is_waited_for(
+    cloud: FakeCloud, client: GhostBedCloudClient
+) -> None:
+    """A command is only sent again once the bed is heard from."""
+    await client.connect()
+    cloud.unacknowledged = 1
+    task = asyncio.create_task(client.set_temperature(Side.LEFT, 81))
+    await asyncio.sleep(0.1)
+    assert len(cloud.sent) == 1
+    cloud.report(_status())
+    await task
+    assert cloud.sent == [{"lTemp": "81"}] * 2
+    await client.disconnect()
+
+
+@pytest.mark.usefixtures("quiet")
+async def test_acknowledged_after_silence(
+    cloud: FakeCloud, client: GhostBedCloudClient
+) -> None:
+    """A command is not sent again if its acknowledgement was only delayed."""
+    await client.connect()
+    cloud.unacknowledged = 1
+    task = asyncio.create_task(client.set_temperature(Side.LEFT, 81))
+    await asyncio.sleep(0.1)
+    cloud.report(_status())
+    cloud.report(ACKNOWLEDGEMENT)
+    await task
+    assert len(cloud.sent) == 1
+    await client.disconnect()
+
+
+@pytest.mark.usefixtures("quiet")
+async def test_bed_stays_silent(
+    cloud: FakeCloud, client: GhostBedCloudClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Waiting for a silent bed ends."""
+    monkeypatch.setattr(module, "_QUIET_TIMEOUT", 0.02)
+    await client.connect()
+    cloud.unacknowledged = 2
+    with pytest.raises(GhostBedConnectionError, match="acknowledge"):
+        await client.set_temperature(Side.LEFT, 81)
+    assert len(cloud.sent) == 2
+    await client.disconnect()
+
+
+@pytest.mark.usefixtures("quiet")
+async def test_lost_while_silent(cloud: FakeCloud, client: GhostBedCloudClient) -> None:
+    """Losing the connection ends the wait for a silent bed."""
+    await client.connect()
+    cloud.unacknowledged = 1
+    task = asyncio.create_task(client.set_temperature(Side.LEFT, 81))
+    await asyncio.sleep(0.1)
+    assert cloud.lost
+    cloud.lost()
+    async with asyncio.timeout(1):
+        with pytest.raises(GhostBedConnectionError, match="lost"):
+            await task
+    assert len(cloud.sent) == 1
+    await client.disconnect()
+
+
 @pytest.mark.usefixtures("fast")
 async def test_self_test_is_sent_once(
     cloud: FakeCloud, client: GhostBedCloudClient
