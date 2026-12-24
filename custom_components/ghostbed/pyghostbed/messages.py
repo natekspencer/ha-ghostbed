@@ -11,6 +11,7 @@ from .schedule import Schedule
 _NO_VALUE = 0xFF
 _SELF_TEST_COMPLETE = 254
 _SCHEDULE_SIZE = 17
+_SCHEDULE_TEMPERATURES = (6, 9, 12)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,9 +63,8 @@ class SettingsMessage:
 
 @dataclass(frozen=True, slots=True)
 class FaultMessage:
-    """Current error, and the unit the bed uses."""
+    """Current error."""
 
-    unit: TemperatureUnit | None
     error: int
     """Usually an ErrorCode, or the raw value if it is not a known one."""
 
@@ -242,9 +242,9 @@ def _settings(payload: bytes) -> SettingsMessage:
 
 
 def _fault(payload: bytes) -> FaultMessage:
-    # Unlike the settings message, this one uses 2 for Fahrenheit.
-    units = {0: TemperatureUnit.CELSIUS, 2: TemperatureUnit.FAHRENHEIT}
-    return FaultMessage(units.get(payload[0]), _enum(ErrorCode, payload[1]))
+    # The app reads the first byte as the unit, but a real bed sent 1 in both
+    # units, so the unit only comes from the settings message.
+    return FaultMessage(_enum(ErrorCode, payload[1]))
 
 
 def _timer_remaining(payload: bytes) -> TimerRemainingMessage:
@@ -309,8 +309,13 @@ def _self_test(payload: bytes) -> SelfTestMessage:
 
 
 def _schedule(side: Side, payload: bytes) -> ScheduleMessage:
-    # A bed that has never had a schedule reports only zeros.
-    if not any(payload[:_SCHEDULE_SIZE]):
+    # A bed that has never had a schedule reports zeros, apart from the
+    # temperatures: 0 °F, which is 0xEF (-17 °C) when the bed is in Celsius.
+    if not any(
+        value
+        for index, value in enumerate(payload[:_SCHEDULE_SIZE])
+        if index not in _SCHEDULE_TEMPERATURES
+    ):
         return ScheduleMessage(side, None)
     return ScheduleMessage(side, Schedule.from_payload(payload))
 

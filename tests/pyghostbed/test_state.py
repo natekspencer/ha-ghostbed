@@ -92,18 +92,17 @@ def test_settings() -> None:
 
 
 def test_fault() -> None:
-    """The fault message sets the error, unit and low water."""
-    state = _apply("EF 02 01")
+    """The fault message sets the error and low water, but not the unit."""
+    state = _apply("93 01 01 01 01", "EF 02 01")
     assert state.error is ErrorCode.WATER_LOW
     assert state.water_low is True
-    assert state.unit is TemperatureUnit.FAHRENHEIT
     state = _apply("EF 00 00", state=state)
     assert state.error is ErrorCode.NONE
     assert state.water_low is False
-    assert state.unit is TemperatureUnit.CELSIUS
+    assert state.unit is TemperatureUnit.FAHRENHEIT
     state = _apply("EF FF 63", state=state)
     assert state.error == 99
-    assert state.unit is TemperatureUnit.CELSIUS
+    assert state.unit is TemperatureUnit.FAHRENHEIT
 
 
 def test_timers() -> None:

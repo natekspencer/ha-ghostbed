@@ -9,11 +9,13 @@ from custom_components.ghostbed.pyghostbed import (
     BedState,
     ClimateResponse,
     FrameDecoder,
+    RawMessage,
     TemperatureUnit,
     decode_frame,
     parse_message,
 )
-from custom_components.ghostbed.pyghostbed.const import Code
+from custom_components.ghostbed.pyghostbed.const import Code, Side
+from custom_components.ghostbed.pyghostbed.messages import ScheduleMessage
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "status_4.1.87.txt"
 # Codes the bed sends that nothing is known about.
@@ -68,6 +70,36 @@ def test_status(chunk_size: int) -> None:
         assert side.boost_remaining is None
         assert side.climate_response is ClimateResponse.STANDARD
         assert side.schedule is None  # None had been set up.
+
+
+# Sent by the same bed right after it was switched to Celsius.
+CELSIUS_MESSAGES = (
+    "93 01 00 01 01",
+    "E7 00 00 16 1a 16 1a 00 00 00 00 01 01",
+    "E9 17 01 16 16 15 00 00 00 00 00 00 00 00",
+    "F2 "
+    "00 00 00 00 00 00 ef 00 00 ef 00 00 ef 00 00 00 00 00 00 00 "
+    "00 00 00 ef 00 00 ef 00 00 ef 00 00 00 00 00 00 00 00 00 00 "
+    "ef 00 00 ef 00 00 ef 00 00 00 00",
+)
+
+
+def test_celsius() -> None:
+    """The bed converts what it reports to the unit it is set to."""
+    state = BedState()
+    messages = []
+    for text in CELSIUS_MESSAGES:
+        data = bytes.fromhex(text)
+        if message := parse_message(RawMessage(data[0], data[1:])):
+            messages.append(message)
+            state = state.apply(message)
+
+    assert state.unit is TemperatureUnit.CELSIUS
+    assert state.left.current_temperature == 22  # 71 °F
+    assert state.left.target_temperature == 26  # 80 °F
+    assert state.ambient_temperature == 23  # 75 °F
+    # A schedule that was never set has 0 °F temperatures, -17 °C here.
+    assert ScheduleMessage(Side.LEFT, None) in messages
 
 
 def test_mqtt_settings_are_left_out() -> None:
