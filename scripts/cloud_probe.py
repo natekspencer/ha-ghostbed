@@ -22,6 +22,7 @@ import ssl
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from datetime import datetime
 from getpass import getpass
 from pathlib import Path
@@ -93,13 +94,18 @@ class Recorder:
         self._start = time.monotonic()
 
     def log(self, kind: str, text: str) -> None:
-        """Record an event."""
+        """Record an event. A failure must not stop a bed being put back."""
         elapsed = time.monotonic() - self._start
-        print(f"{elapsed:7.2f}  {kind:<8} {text}", flush=True)
+        with suppress(OSError):
+            print(f"{elapsed:7.2f}  {kind:<8} {text}", flush=True)
         if self._file:
             entry = {"t": round(elapsed, 3), "kind": kind, "text": text}
-            self._file.write(json.dumps(entry) + "\n")
-            self._file.flush()
+            try:
+                self._file.write(json.dumps(entry) + "\n")
+                self._file.flush()
+            except OSError as err:
+                self._file = None
+                self.log("error", f"Recording stopped: {type(err).__name__}")
 
 
 def describe(value: Any) -> str:
@@ -251,6 +257,8 @@ class Api:
             raise CloudError(f"{path}: HTTP {status} without a JSON object")
         code = reply.get("code")
         message = str(reply.get("message")).replace(self._email, "<email>")
+        if bed_id := (body or {}).get("devId"):
+            message = message.replace(bed_id, "<bed>")
         self._recorder.log("api", f"{path}: HTTP {status}, code {code}, {message!r}")
         if code != OK:
             raise CloudError(f"{path}: {message}")
@@ -423,7 +431,12 @@ async def nudge_left(bed: Bed, send: Send, recorder: Recorder) -> bool:
         await asyncio.sleep(HOLD)
         recorder.log("check", f"during: {_settings(bed.state)}")
     finally:
-        restored = await _restore(bed, before, send, recorder)
+        restoring = asyncio.create_task(_restore(bed, before, send, recorder))
+        try:
+            restored = await asyncio.shield(restoring)
+        except asyncio.CancelledError:
+            await restoring  # Finish, even if interrupted while restoring.
+            raise
     return seen and restored
 
 
@@ -457,31 +470,39 @@ async def _restore(bed: Bed, before: BedState, send: Send, recorder: Recorder) -
 
 
 async def _connect(
-    login: dict[str, Any], beds: dict[str, Bed], recorder: Recorder
+    login: dict[str, Any],
+    beds: dict[str, Bed],
+    recorder: Recorder,
+    failed: asyncio.Event,
 ) -> mqtt.Client:
-    """Listen to each bed's topic."""
+    """Listen to each bed's topic. Sets failed if that stops working."""
     host = broker_host(str(login["brokerUrl"]))
     loop = asyncio.get_running_loop()
 
+    # The callbacks run in the client's own thread.
     def connected(
         client: mqtt.Client, _: Any, __: Any, reason: Any, ___: Any = None
     ) -> None:
         recorder.log("mqtt", f"connected: {reason}")
-        if not reason.is_failure:
+        if reason.is_failure:
+            loop.call_soon_threadsafe(failed.set)
+        else:
             client.subscribe([(topic, 0) for topic in beds])
 
     def subscribed(
         _: mqtt.Client, __: Any, ___: int, reasons: Any, ____: Any = None
     ) -> None:
         recorder.log("mqtt", f"subscribed: {', '.join(map(str, reasons))}")
+        if any(reason.is_failure for reason in reasons):
+            loop.call_soon_threadsafe(failed.set)
 
     def disconnected(
         _: mqtt.Client, __: Any, ___: Any, reason: Any, ____: Any = None
     ) -> None:
         recorder.log("mqtt", f"disconnected: {reason}")
+        loop.call_soon_threadsafe(failed.set)
 
     def received(_: mqtt.Client, __: Any, message: mqtt.MQTTMessage) -> None:
-        # This runs in the client's own thread.
         if bed := beds.get(message.topic):
             loop.call_soon_threadsafe(bed.received, message.payload)
 
@@ -522,7 +543,8 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
             return 1
         login = await api.broker_login()
         beds = {status_topic(bed_id): Bed(recorder) for bed_id in ids}
-        client = await _connect(login, beds, recorder)
+        failed = asyncio.Event()
+        client = await _connect(login, beds, recorder, failed)
         try:
             if args.nudge_left:
                 (bed,) = beds.values()
@@ -532,7 +554,11 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
                 recorder.log("check", f"nudge {'passed' if passed else 'FAILED'}")
                 return 0 if passed else 1
             recorder.log("mqtt", f"listening for {args.seconds:g} seconds")
-            await asyncio.sleep(args.seconds)
+            with suppress(TimeoutError):
+                async with asyncio.timeout(args.seconds):
+                    await failed.wait()
+                recorder.log("mqtt", "FAILED: not listening any more")
+                return 1
         finally:
             client.disconnect()
             client.loop_stop()
