@@ -83,6 +83,10 @@ from pyghostbed.cloud import GhostBedCloud
 from pyghostbed.cloud_client import GhostBedCloudClient
 
 
+def save(refresh_token: str) -> None:
+    """Keep this somewhere private, replacing the last one."""
+
+
 async def main(email: str, password: str) -> None:
     async with aiohttp.ClientSession() as session:
         cloud = GhostBedCloud(session, on_refresh_token=save)
