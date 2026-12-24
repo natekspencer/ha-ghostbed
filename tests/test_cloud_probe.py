@@ -3,7 +3,8 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, TextIO, cast
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -226,3 +227,56 @@ async def test_interrupted_nudge_is_put_back(monkeypatch: pytest.MonkeyPatch) ->
         await task
     assert fake.targets == [80, 80]
     assert fake.power == [False, False]
+
+
+async def test_interrupted_restore_is_finished(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stopping the script while it puts things back does not stop that."""
+    monkeypatch.setattr(cloud_probe, "HOLD", 0)
+    monkeypatch.setattr(cloud_probe, "SETTLE", 0.05)
+    recorder = Recorder(None)
+    fake = FakeBed(Bed(recorder), (False, False))
+    task = asyncio.create_task(nudge_left(fake.bed, fake.send, recorder))
+    cancelled = False
+    for _ in range(100):
+        await asyncio.sleep(0.005)
+        fake.report()
+        if len(fake.sent) == 2 and not cancelled:
+            assert fake.power == [True, False]
+            cancelled = task.cancel()
+    assert cancelled
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert fake.targets == [80, 80]
+    assert fake.power == [False, False]
+
+
+def test_failed_recording_is_not_fatal(capsys: pytest.CaptureFixture[str]) -> None:
+    """A full disk stops the recording, but not the script."""
+    file = Mock(write=Mock(side_effect=OSError))
+    recorder = Recorder(cast(TextIO, file))
+    recorder.log("a", "first")
+    recorder.log("a", "second")
+    assert file.write.call_count == 1
+    output = capsys.readouterr().out
+    assert "Recording stopped: OSError" in output
+    assert "second" in output
+    with patch("builtins.print", side_effect=BrokenPipeError):
+        recorder.log("a", "third")
+
+
+@pytest.mark.parametrize("problem", ["connect", "subscribe", "disconnect", None])
+async def test_broker_problems_are_noticed(problem: str | None) -> None:
+    """Being refused or disconnected is a failure."""
+    bad, good = Mock(is_failure=True), Mock(is_failure=False)
+    login = {"brokerUrl": "ssl://broker.example:8883", "clientId": "c"}
+    login |= {"username": "u", "password": "p"}
+    failed = asyncio.Event()
+    with patch("scripts.cloud_probe.mqtt.Client"):
+        client = await cloud_probe._connect(login, {}, Recorder(None), failed)
+    connected, subscribed = cast(Any, client.on_connect), cast(Any, client.on_subscribe)
+    connected(client, None, None, bad if problem == "connect" else good)
+    subscribed(client, None, 1, [good, bad if problem == "subscribe" else good])
+    if problem == "disconnect":
+        cast(Any, client.on_disconnect)(client, None, None, good)
+    await asyncio.sleep(0)
+    assert failed.is_set() is (problem is not None)
