@@ -32,19 +32,17 @@ class GhostBedEntity(CoordinatorEntity[GhostBedCoordinator]):
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.address}_{description.key}"
+        # The cloud may not know a bed's Bluetooth address, and has an ID instead.
+        address = coordinator.address
+        has_id = address == coordinator.config_entry.data.get(CONF_DEVICE_ID)
         self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, address)} if has_id else set(),
+            connections=set() if has_id else {(CONNECTION_BLUETOOTH, address)},
             manufacturer="GhostBed",
             model="Climate Pro",
             name=coordinator.config_entry.title,
             sw_version=coordinator.data.firmware_version,
         )
-        if coordinator.address == coordinator.config_entry.data.get(CONF_DEVICE_ID):
-            # The cloud did not know the bed's Bluetooth address.
-            self._attr_device_info["identifiers"] = {(DOMAIN, coordinator.address)}
-        else:
-            self._attr_device_info["connections"] = {
-                (CONNECTION_BLUETOOTH, coordinator.address)
-            }
 
     @property
     def _bed(self) -> BedState:
