@@ -22,6 +22,7 @@ import ssl
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from datetime import datetime
 from getpass import getpass
 from pathlib import Path
@@ -93,13 +94,18 @@ class Recorder:
         self._start = time.monotonic()
 
     def log(self, kind: str, text: str) -> None:
-        """Record an event."""
+        """Record an event. A failure must not stop a bed being put back."""
         elapsed = time.monotonic() - self._start
-        print(f"{elapsed:7.2f}  {kind:<8} {text}", flush=True)
+        with suppress(OSError):
+            print(f"{elapsed:7.2f}  {kind:<8} {text}", flush=True)
         if self._file:
             entry = {"t": round(elapsed, 3), "kind": kind, "text": text}
-            self._file.write(json.dumps(entry) + "\n")
-            self._file.flush()
+            try:
+                self._file.write(json.dumps(entry) + "\n")
+                self._file.flush()
+            except OSError as err:
+                self._file = None
+                self.log("error", f"Recording stopped: {type(err).__name__}")
 
 
 def describe(value: Any) -> str:
@@ -251,6 +257,12 @@ class Api:
             raise CloudError(f"{path}: HTTP {status} without a JSON object")
         code = reply.get("code")
         message = str(reply.get("message")).replace(self._email, "<email>")
+        # Hide anything else private, in case the server repeats what it was sent.
+        sent = (*(body or {}).values(), self._token, self._renewal)
+        values = [value for value in sent if value and isinstance(value, str)]
+        # Longest first, as one could contain another.
+        for value in sorted(values, key=len, reverse=True):
+            message = message.replace(value, "<hidden>")
         self._recorder.log("api", f"{path}: HTTP {status}, code {code}, {message!r}")
         if code != OK:
             raise CloudError(f"{path}: {message}")
@@ -407,7 +419,8 @@ async def nudge_left(bed: Bed, send: Send, recorder: Recorder) -> bool:
         return False
     before = bed.state
     for side in (before.left, before.right):
-        if side.hygiene_running or side.timer_remaining or side.boost_remaining:
+        boosting = side.boost_remaining is not None  # 0 in its last minute.
+        if side.hygiene_running or side.timer_remaining or boosting:
             recorder.log("check", "FAILED: a cycle, timer or boost is running")
             return False
     target = before.left.target_temperature
@@ -423,7 +436,15 @@ async def nudge_left(bed: Bed, send: Send, recorder: Recorder) -> bool:
         await asyncio.sleep(HOLD)
         recorder.log("check", f"during: {_settings(bed.state)}")
     finally:
-        restored = await _restore(bed, before, send, recorder)
+        restoring = asyncio.create_task(_restore(bed, before, send, recorder))
+        try:
+            restored = await asyncio.shield(restoring)
+        except asyncio.CancelledError:
+            try:
+                await restoring  # Finish, even if interrupted while restoring.
+            except asyncio.CancelledError:
+                recorder.log("check", f"CHECK THE BED: it was {_settings(before)}")
+            raise
     return seen and restored
 
 
@@ -431,7 +452,7 @@ async def _restore(bed: Bed, before: BedState, send: Send, recorder: Recorder) -
     async def attempt(fields: dict[str, str]) -> None:
         try:
             await send(fields)
-        except (CloudError, aiohttp.ClientError, OSError) as err:
+        except Exception as err:  # Whatever it is, the rest has to be sent.
             recorder.log("check", f"FAILED: sending {fields}: {type(err).__name__}")
 
     for _ in range(2):
@@ -442,10 +463,9 @@ async def _restore(bed: Bed, before: BedState, send: Send, recorder: Recorder) -
                 await attempt({f"{key}Temp": str(target)})
         # Setting a target can turn a side on, so power goes last.
         await asyncio.sleep(SETTLE)
+        # Also sent if a side seems off, as its last report could be missing.
         for side, key in ((Side.LEFT, "l"), (Side.RIGHT, "r")):
-            if before.side(side).power is False and (
-                side is Side.LEFT or bed.state.side(side).power
-            ):
+            if before.side(side).power is False:
                 await attempt({f"{key}Enable": "0"})
         await asyncio.sleep(SETTLE)
         if await bed.wait(
@@ -457,31 +477,39 @@ async def _restore(bed: Bed, before: BedState, send: Send, recorder: Recorder) -
 
 
 async def _connect(
-    login: dict[str, Any], beds: dict[str, Bed], recorder: Recorder
+    login: dict[str, Any],
+    beds: dict[str, Bed],
+    recorder: Recorder,
+    failed: asyncio.Event,
 ) -> mqtt.Client:
-    """Listen to each bed's topic."""
+    """Listen to each bed's topic. Sets failed if that stops working."""
     host = broker_host(str(login["brokerUrl"]))
     loop = asyncio.get_running_loop()
 
+    # The callbacks run in the client's own thread.
     def connected(
         client: mqtt.Client, _: Any, __: Any, reason: Any, ___: Any = None
     ) -> None:
         recorder.log("mqtt", f"connected: {reason}")
-        if not reason.is_failure:
+        if reason.is_failure:
+            loop.call_soon_threadsafe(failed.set)
+        else:
             client.subscribe([(topic, 0) for topic in beds])
 
     def subscribed(
         _: mqtt.Client, __: Any, ___: int, reasons: Any, ____: Any = None
     ) -> None:
         recorder.log("mqtt", f"subscribed: {', '.join(map(str, reasons))}")
+        if any(reason.is_failure for reason in reasons):
+            loop.call_soon_threadsafe(failed.set)
 
     def disconnected(
         _: mqtt.Client, __: Any, ___: Any, reason: Any, ____: Any = None
     ) -> None:
         recorder.log("mqtt", f"disconnected: {reason}")
+        loop.call_soon_threadsafe(failed.set)
 
     def received(_: mqtt.Client, __: Any, message: mqtt.MQTTMessage) -> None:
-        # This runs in the client's own thread.
         if bed := beds.get(message.topic):
             loop.call_soon_threadsafe(bed.received, message.payload)
 
@@ -522,7 +550,8 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
             return 1
         login = await api.broker_login()
         beds = {status_topic(bed_id): Bed(recorder) for bed_id in ids}
-        client = await _connect(login, beds, recorder)
+        failed = asyncio.Event()
+        client = await _connect(login, beds, recorder, failed)
         try:
             if args.nudge_left:
                 (bed,) = beds.values()
@@ -530,9 +559,16 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
                     bed, lambda fields: api.send(ids[0], fields), recorder
                 )
                 recorder.log("check", f"nudge {'passed' if passed else 'FAILED'}")
+                if failed.is_set():
+                    recorder.log("mqtt", "FAILED: not listening any more")
+                    return 1
                 return 0 if passed else 1
             recorder.log("mqtt", f"listening for {args.seconds:g} seconds")
-            await asyncio.sleep(args.seconds)
+            with suppress(TimeoutError):
+                async with asyncio.timeout(args.seconds):
+                    await failed.wait()
+                recorder.log("mqtt", "FAILED: not listening any more")
+                return 1
         finally:
             client.disconnect()
             client.loop_stop()

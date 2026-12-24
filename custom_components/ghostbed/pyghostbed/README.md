@@ -174,14 +174,30 @@ Commands work without the app: `E1 00 42` set the left target from 65 to 66 °F,
 and the next `E7`, 1.3 seconds later, showed it. The bed took the value in the
 unit it was set to.
 
+Switching the unit with `93 FF 00 FF FF` converts everything the bed reports
+within 1.4 seconds: targets of 80 °F came back as 26 °C, the room's 75 °F as
+23 °C, and an unset schedule's 0 °F as `0xEF` (-17 °C). Switching back to
+Fahrenheit gave 80 °F again, so the bed keeps its targets in Fahrenheit. The
+first byte of `EF` stayed 1 in both units, so the library takes the unit only
+from `93`.
+
+The app's "Whole bed" and "Split sides" tabs send `EB 01` and `EB 00`, and
+also keep the choice on the phone. In whole-bed mode the app sends each target
+to both sides itself. On the bed, `EB 01` did not link the sides: a new left
+target left the right one as it was. The bed never sent `EB`, even after a
+status request.
+
+Setting a target turns that side on. After `EB 00`, the right side, which had
+been off, turned on too, perhaps taking the left side's power.
+
 ## To confirm on a real bed
 
 - Whether it drops idle connections. No keepalive was found in the app.
-- Whether temperatures are in the bed's unit when it is set to Celsius.
 - What `current_temperature` measures, and what the last two bytes of `E7`
   mean. The right side reported 1 while warmer than its target.
-- What the first byte of `EF` means. It was 1 on a bed set to Fahrenheit, where
-  the app suggests 2.
-- What double-bed mode does, and whether 3 and 4 are the single-zone models.
+- What the first byte of `EF` means. It was 1 in both units, where the app
+  suggests 0 for Celsius and 2 for Fahrenheit.
+- Whether double-bed mode does anything on the bed, why the right side turned
+  on when it was turned off, and whether 3 and 4 are the single-zone models.
 - Whether Home Assistant finds the bed by name with passive scanning, as the
   name may only be in the scan response.
