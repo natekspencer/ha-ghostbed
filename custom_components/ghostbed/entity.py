@@ -1,6 +1,7 @@
 """Base entities for the GhostBed integration."""
 
 from collections.abc import Awaitable
+from typing import Any
 
 from homeassistant.const import CONF_DEVICE_ID
 from homeassistant.exceptions import HomeAssistantError
@@ -24,19 +25,22 @@ from .pyghostbed import (
 )
 
 
-def bed_device_info(coordinator: GhostBedCoordinator) -> DeviceInfo:
-    """Return what describes the bed as a device."""
+def bed_device_fields(coordinator: GhostBedCoordinator) -> dict[str, Any]:
+    """Return what describes the bed as a device.
+
+    This is not a DeviceInfo, as that cannot be unpacked from Home Assistant 2026.12.
+    """
     # The cloud may not know a bed's Bluetooth address, and has an ID instead.
     address = coordinator.address
     has_id = address == coordinator.config_entry.data.get(CONF_DEVICE_ID)
-    return DeviceInfo(
-        identifiers={(DOMAIN, address)} if has_id else set(),
-        connections=set() if has_id else {(CONNECTION_BLUETOOTH, address)},
-        manufacturer="GhostBed",
-        model="Climate Pro",
-        name=coordinator.config_entry.title,
-        sw_version=coordinator.data.firmware_version,
-    )
+    return {
+        "identifiers": {(DOMAIN, address)} if has_id else set(),
+        "connections": set() if has_id else {(CONNECTION_BLUETOOTH, address)},
+        "manufacturer": "GhostBed",
+        "model": "Climate Pro",
+        "name": coordinator.config_entry.title,
+        "sw_version": coordinator.data.firmware_version,
+    }
 
 
 class GhostBedEntity(CoordinatorEntity[GhostBedCoordinator]):
@@ -51,7 +55,9 @@ class GhostBedEntity(CoordinatorEntity[GhostBedCoordinator]):
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.address}_{description.key}"
-        self._attr_device_info = bed_device_info(coordinator)
+        self._attr_device_info = DeviceInfo(
+            **bed_device_fields(coordinator)  # type: ignore[typeddict-item]
+        )
 
     @property
     def _bed(self) -> BedState:

@@ -9,7 +9,7 @@ from .coordinator import (
     GhostBedCoordinator,
     async_forget_bluetooth_troubles,
 )
-from .entity import bed_device_info
+from .entity import bed_device_fields
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -29,7 +29,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> 
     entry.runtime_data = coordinator
     # The sides are devices within this one, so it has to be there first.
     device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, **bed_device_info(coordinator)
+        config_entry_id=entry.entry_id, **bed_device_fields(coordinator)
     )
     coordinator.device_id = device.id
     coordinator.async_start()
