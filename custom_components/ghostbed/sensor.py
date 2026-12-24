@@ -13,10 +13,11 @@ from homeassistant.components.sensor import (
 from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.typing import StateType
 
 from .coordinator import GhostBedConfigEntry
 from .entity import GhostBedEntity, GhostBedSideEntity
-from .pyghostbed import ErrorCode, SideState, TemperatureUnit
+from .pyghostbed import BedState, ErrorCode, SideState, TemperatureUnit
 
 PARALLEL_UPDATES = 0
 
@@ -49,19 +50,36 @@ SIDE_SENSORS = (
         value_fn=lambda side: side.boost_remaining or 0,
     ),
 )
-_AMBIENT_TEMPERATURE = SensorEntityDescription(
-    key="ambient_temperature",
-    translation_key="ambient_temperature",
-    device_class=SensorDeviceClass.TEMPERATURE,
-    state_class=SensorStateClass.MEASUREMENT,
-    suggested_display_precision=0,  # The bed only reports whole degrees.
-)
-_ERROR = SensorEntityDescription(
-    key="error",
-    translation_key="error",
-    device_class=SensorDeviceClass.ENUM,
-    entity_category=EntityCategory.DIAGNOSTIC,
-    options=[error.name.lower() for error in ErrorCode],
+
+
+@dataclass(frozen=True, kw_only=True)
+class GhostBedSensorDescription(SensorEntityDescription):
+    """Describes a sensor of the whole bed."""
+
+    value_fn: Callable[[BedState], StateType]
+
+
+BED_SENSORS = (
+    GhostBedSensorDescription(
+        key="ambient_temperature",
+        translation_key="ambient_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,  # The bed only reports whole degrees.
+        # Without a unit, the temperature could be read as the wrong one.
+        value_fn=lambda bed: None if bed.unit is None else bed.ambient_temperature,
+    ),
+    GhostBedSensorDescription(
+        key="error",
+        translation_key="error",
+        device_class=SensorDeviceClass.ENUM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        options=[error.name.lower() for error in ErrorCode],
+        # None if it is not a known error.
+        value_fn=lambda bed: (
+            bed.error.name.lower() if isinstance(bed.error, ErrorCode) else None
+        ),
+    ),
 )
 
 
@@ -73,10 +91,7 @@ async def async_setup_entry(
     """Set up the sensors."""
     coordinator = entry.runtime_data
     async_add_entities(
-        (
-            GhostBedAmbientSensor(coordinator, _AMBIENT_TEMPERATURE),
-            GhostBedErrorSensor(coordinator, _ERROR),
-        )
+        GhostBedSensor(coordinator, description) for description in BED_SENSORS
     )
     async_add_entities(
         GhostBedSideSensor(coordinator, description, side)
@@ -97,30 +112,23 @@ class GhostBedSideSensor(GhostBedSideEntity, SensorEntity):
         return self.entity_description.value_fn(self._state)
 
 
-class GhostBedAmbientSensor(GhostBedEntity, SensorEntity):
-    """The ambient temperature."""
+class GhostBedSensor(GhostBedEntity, SensorEntity):
+    """A sensor of the whole bed."""
+
+    entity_description: GhostBedSensorDescription
 
     @property
     @override
-    def native_unit_of_measurement(self) -> str:
-        """Return the unit the bed uses."""
+    def native_unit_of_measurement(self) -> str | None:
+        """Return the unit, which for temperatures is the one the bed uses."""
+        if self.device_class is not SensorDeviceClass.TEMPERATURE:
+            return super().native_unit_of_measurement
         if self._bed.unit is TemperatureUnit.CELSIUS:
             return UnitOfTemperature.CELSIUS
         return UnitOfTemperature.FAHRENHEIT
 
     @property
     @override
-    def native_value(self) -> int | None:
-        """Return the temperature, once its unit is known."""
-        return None if self._bed.unit is None else self._bed.ambient_temperature
-
-
-class GhostBedErrorSensor(GhostBedEntity, SensorEntity):
-    """The error the bed is reporting."""
-
-    @property
-    @override
-    def native_value(self) -> str | None:
-        """Return the error, or None if it is not a known one."""
-        error = self._bed.error
-        return error.name.lower() if isinstance(error, ErrorCode) else None
+    def native_value(self) -> StateType:
+        """Return the value."""
+        return self.entity_description.value_fn(self._bed)
