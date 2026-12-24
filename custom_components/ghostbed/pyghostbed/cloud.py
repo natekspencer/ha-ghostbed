@@ -232,7 +232,10 @@ class GhostBedCloud:
             raise GhostBedConnectionError(f"The cloud had a problem ({code})")
         # Hide anything private, in case the cloud repeats what it was sent.
         message = str(reply.get("message"))
-        for value in (*(body or {}).values(), token):
-            if value and isinstance(value, str):
-                message = message.replace(value, "<hidden>")
+        values = [
+            v for v in (*(body or {}).values(), token) if v and isinstance(v, str)
+        ]
+        # Longest first, as one could contain another.
+        for value in sorted(values, key=len, reverse=True):
+            message = message.replace(value, "<hidden>")
         return code, message, reply.get("data")

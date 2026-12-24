@@ -168,11 +168,11 @@ async def test_sign_in_refused(session: FakeSession) -> None:
 
 async def test_sent_values_are_hidden(session: FakeSession) -> None:
     """An error does not repeat the email, password or code."""
-    message = "me@example.com, hunter2 and 654321 are wrong"
+    message = "me@example.com, 6hunter6 and 6 are wrong"
     session.replies[LOGIN] = {"code": 400, "message": message}
     hidden = "<hidden>, <hidden> and <hidden> are wrong"
     with pytest.raises(GhostBedAuthError, match=hidden):
-        await _cloud(session).sign_in("me@example.com", "hunter2", "654321")
+        await _cloud(session).sign_in("me@example.com", "6hunter6", "6")
 
 
 async def test_refresh_token_is_enough(session: FakeSession) -> None:
