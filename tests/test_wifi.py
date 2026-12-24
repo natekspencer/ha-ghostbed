@@ -223,8 +223,8 @@ async def test_no_beds(hass: HomeAssistant, cloud: FakeCloud) -> None:
     "address",
     [
         ADDRESS,
-        # macOS shows this in place of the address, so the name has to do.
-        "12345678-1234-1234-1234-123456789ABC",
+        # The addresses could differ, so the name also has to do.
+        "00:00:5E:00:53:99",
     ],
 )
 async def test_already_set_up_over_bluetooth(
@@ -241,7 +241,7 @@ async def test_already_set_up_over_bluetooth(
     assert result["reason"] == "already_configured"
 
 
-@pytest.mark.parametrize("address", [ADDRESS, "12345678-1234-1234-1234-123456789ABC"])
+@pytest.mark.parametrize("address", [ADDRESS, "00:00:5E:00:53:99"])
 async def test_not_discovered_again(
     hass: HomeAssistant, entry: MockConfigEntry, address: str
 ) -> None:

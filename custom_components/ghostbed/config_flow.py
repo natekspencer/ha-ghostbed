@@ -69,8 +69,8 @@ def _title(info: BluetoothServiceInfoBleak) -> str:
 def _cloud_address(bed: CloudBed) -> str:
     """Return what identifies a bed, which is its Bluetooth address if known.
 
-    That is the same as when it is set up over Bluetooth, except on macOS, which
-    does not show addresses.
+    The app gives the cloud the address it sees, so this should be the same as when
+    the bed is set up over Bluetooth. Beds are also matched by name in case not.
     """
     mac = (bed.mac or "").strip().upper()
     return mac if _MAC.fullmatch(mac) else bed.id

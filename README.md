@@ -137,8 +137,9 @@ it in an automation.
 
 - Over Bluetooth, Home Assistant stays connected to the bed, which is one of the
   four connections the official app says the bed supports.
-- Over Wi-Fi, changes take a few seconds to show. A command that the bed does not
-  acknowledge is sent once more, then reported as failed.
+- Over Wi-Fi, changes take a few seconds to show. The bed sometimes goes silent for
+  up to 20 seconds. Home Assistant then waits for it and sends the command once
+  more, so it can take up to a minute to report that a command failed.
 - The bed's clock is set from Home Assistant's time zone.
 - Schedule times and temperatures, the temperature unit, the self-test and sleep
   reports are only in the official app.
