@@ -111,3 +111,8 @@ which behavior is a guess.
 This project is not affiliated with or endorsed by GhostBed. The GhostBed and
 Climate Pro names and logos belong to their owner, and are only used to identify
 the product.
+
+## License
+
+The code is under the [MIT License](LICENSE). It does not cover the GhostBed
+logos in `custom_components/ghostbed/brand/`.
