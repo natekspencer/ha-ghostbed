@@ -315,27 +315,16 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the password again, and have a code emailed."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            self._password = user_input[CONF_PASSWORD]
-            if not (errors := await self._async_request_code()):
-                return await self.async_step_code()
-        return self._async_show_cloud_form(errors)
+        """Ask for the account again, as its email address could have changed."""
+        return await self.async_step_cloud(user_input)
 
     def _async_show_cloud_form(self, errors: dict[str, str]) -> ConfigFlowResult:
-        fields: dict[Any, Any] = {probatio.Required(CONF_PASSWORD): _PASSWORD}
-        if self.source == SOURCE_REAUTH:
-            return self.async_show_form(
-                step_id="reauth_confirm",
-                data_schema=probatio.Schema(fields),
-                description_placeholders={"email": self._email},
-                errors=errors,
-            )
         email = probatio.Required(CONF_EMAIL, default=self._email or probatio.UNDEFINED)
         return self.async_show_form(
-            step_id="cloud",
-            data_schema=probatio.Schema({email: _EMAIL, **fields}),
+            step_id="reauth_confirm" if self.source == SOURCE_REAUTH else "cloud",
+            data_schema=probatio.Schema(
+                {email: _EMAIL, probatio.Required(CONF_PASSWORD): _PASSWORD}
+            ),
             errors=errors,
         )
 
@@ -380,7 +369,11 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
             if entry.data[CONF_DEVICE_ID] not in {bed.id for bed in beds}:
                 return self.async_abort(reason="wrong_account")
             return self.async_update_reload_and_abort(
-                entry, data_updates={CONF_REFRESH_TOKEN: self._cloud.refresh_token}
+                entry,
+                data_updates={
+                    CONF_EMAIL: self._email,
+                    CONF_REFRESH_TOKEN: self._cloud.refresh_token,
+                },
             )
         if self.source == SOURCE_RECONFIGURE:
             entry = self._get_reconfigure_entry()

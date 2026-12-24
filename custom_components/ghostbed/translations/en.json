@@ -84,11 +84,13 @@
       },
       "reauth_confirm": {
         "title": "Sign in to GhostBed again",
-        "description": "Enter the password for {email}. GhostBed then emails you a code.",
+        "description": "GhostBed signed Home Assistant out. Sign in with the account that you use in the GhostBed app, and change the email address if it is different now. GhostBed then emails you a code.",
         "data": {
+          "email": "Email",
           "password": "Password"
         },
         "data_description": {
+          "email": "The account's email address",
           "password": "Only used to sign in, and not saved"
         }
       },
