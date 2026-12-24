@@ -155,7 +155,6 @@ class BedState:
             case FaultMessage():
                 return replace(
                     self,
-                    unit=self.unit if message.unit is None else message.unit,
                     error=message.error,
                     water_low=message.error == ErrorCode.WATER_LOW,
                 )

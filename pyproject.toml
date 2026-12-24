@@ -40,6 +40,7 @@ addopts = "-p no:respx"
 [tool.mypy]
 strict = true
 implicit_reexport = true
+explicit_package_bases = true
 packages = ["custom_components.ghostbed", "scripts", "tests"]
 
 [[tool.mypy.overrides]]
