@@ -245,6 +245,36 @@ async def test_change_shown_before_old_is_idle(
     assert not old.connected
 
 
+async def test_preferred_found_while_old_is_busy(
+    hass: HomeAssistant, bed: SimulatedBed, cloud: FakeCloud, both: MockConfigEntry
+) -> None:
+    """Turning off the old connection leaves one that was made meanwhile alone."""
+    await _set_up(hass, both)
+    old = both.runtime_data.client
+    waiting, finished = asyncio.Event(), asyncio.Event()
+
+    async def wait_until_idle() -> None:
+        waiting.set()
+        await finished.wait()
+
+    with patch.object(old, "wait_until_idle", wait_until_idle):
+        change = hass.async_create_task(_prefer(hass, "bluetooth_only"))
+        await waiting.wait()
+        advertise(hass, bed)
+        for _ in range(100):
+            if both.runtime_data.client is not old:
+                break
+            await asyncio.sleep(0.01)
+        new = both.runtime_data.client
+        with patch.object(new, "disconnect", wraps=new.disconnect) as disconnect:
+            finished.set()
+            await change
+    assert new is not old
+    assert not disconnect.called
+    assert _state(hass) == "bluetooth"
+    assert not old.connected
+
+
 async def test_preference_not_working(
     hass: HomeAssistant, bed: SimulatedBed, cloud: FakeCloud, both: MockConfigEntry
 ) -> None:
