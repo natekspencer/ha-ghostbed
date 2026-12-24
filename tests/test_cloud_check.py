@@ -1,6 +1,7 @@
 """Test that the check of a real bed notices problems and puts things back."""
 
 import asyncio
+import io
 import json
 from collections.abc import Callable
 from typing import Any, cast
@@ -16,7 +17,7 @@ from custom_components.ghostbed.pyghostbed import (
 from custom_components.ghostbed.pyghostbed.cloud import BrokerLogin, GhostBedCloud
 from custom_components.ghostbed.pyghostbed.cloud_client import GhostBedCloudClient
 from scripts import cloud_check
-from scripts.cloud_check import Check, differences
+from scripts.cloud_check import Check, describe_payload, differences, recording
 from scripts.cloud_probe import Recorder
 
 START = {
@@ -120,7 +121,9 @@ async def test_all_pass(bed: FakeBed) -> None:
     assert list(check.results) == [
         "sounds off",
         "left on",
-        "left target 81",
+        "left target 81, try 1",
+        "left target 81, try 2",
+        "left target 81, try 3",
         "left response GENTLE",
         "left timer 30 minutes",
         "left boost 60 minutes",
@@ -227,3 +230,48 @@ def test_differences_hide_health_data() -> None:
     for name, value in changes.items():
         object.__setattr__(new.left, name, value)
     assert differences(old, new) == ["left power: None -> True"]
+
+
+@pytest.mark.parametrize(
+    ("payload", "text"),
+    [
+        (
+            b'{"cmd": "setting", "code": "secret"}',
+            "acknowledged 'setting'",
+        ),
+        (b'{"cmd": "lz_sleep_raw", "id": "secret"}', "cmd 'lz_sleep_raw'"),
+        (b"[]", "not an object"),
+        (b"\xff", "not JSON"),
+    ],
+)
+def test_describe_payload(payload: bytes, text: str) -> None:
+    """Only the kind of a message is recorded."""
+    assert describe_payload(payload) == text
+
+
+async def test_arrivals_are_recorded(bed: FakeBed) -> None:
+    """Each report is recorded, and still reaches the client."""
+    file = io.StringIO()
+    client = GhostBedCloudClient(
+        cast(GhostBedCloud, bed),
+        "bed1",
+        subscriber=recording(bed.subscribe, Recorder(file)),
+    )
+    await client.connect()
+    assert client.state.left.target_temperature == 80
+    assert "report, 5 messages" in file.getvalue()
+    await client.disconnect()
+
+
+async def test_unseen_change_is_not_called_undone(bed: FakeBed) -> None:
+    """A change that never showed is undone, but that is not reported as OK."""
+    bed.ignored.add("lTemp")
+    file = io.StringIO()
+    client = GhostBedCloudClient(
+        cast(GhostBedCloud, bed), "bed1", subscriber=bed.subscribe
+    )
+    await client.connect()
+    assert not await Check(client, Recorder(file)).run()
+    assert {"lTemp": "80"} in bed.sent
+    assert "OK: undo left target" not in file.getvalue()
+    await client.disconnect()

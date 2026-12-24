@@ -2,8 +2,12 @@
 
 This signs in to a GhostBed account with an emailed code, connects to the bed with
 GhostBedCloudClient, then tries these on the left side, one at a time: sounds,
-power, target, climate response, timer and boost. The left side runs for under a
-minute. Both sides must be off at the start, and are off again at the end.
+power, target (three times), climate response, timer and boost. The left side runs
+for a minute or two, or longer if commands are slow. Both sides must be off at the
+start, and are off again at the end.
+
+It also records when the bed reports and when it acknowledges a command, to tell
+commands that were lost from those that were slow or ignored.
 
 Hygiene cycles are left out as they heat the mattress, and schedules as it is not
 known whether one can be fully cleared.
@@ -16,6 +20,7 @@ GHOSTBED_PASSWORD. Neither is printed or recorded, and nor are tokens or IDs.
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 import time
@@ -35,14 +40,21 @@ from custom_components.ghostbed.pyghostbed import (
     Side,
     commands,
 )
-from custom_components.ghostbed.pyghostbed.cloud import GhostBedCloud
-from custom_components.ghostbed.pyghostbed.cloud_client import GhostBedCloudClient
+from custom_components.ghostbed.pyghostbed.cloud import BrokerLogin, GhostBedCloud
+from custom_components.ghostbed.pyghostbed.cloud_client import (
+    GhostBedCloudClient,
+    Subscriber,
+    Subscription,
+    paho_subscriber,
+    status_messages,
+)
 from scripts.cloud_probe import Recorder
 
 # Seconds to wait for a change, between commands, and for side effects to show.
-WAIT = 15
+WAIT = 45
 PAUSE = 1
 SETTLE = 6
+TARGET_TRIES = 3
 TIMER_MINUTES = 30
 BOOST_MINUTES = 60
 # Health data, which this has no use for.
@@ -59,6 +71,38 @@ class Step:
     do: Callable[[], Awaitable[None]]
     done: Test
     undo: Callable[[], Awaitable[None]]
+
+
+def describe_payload(payload: bytes) -> str:
+    """Describe a message from the broker, without values that could be private."""
+    if messages := status_messages(payload):
+        return f"report, {len(messages)} messages"
+    try:
+        content = json.loads(payload)
+    except ValueError:
+        return "not JSON"
+    if not isinstance(content, dict):
+        return "not an object"
+    command = content.get("cmd")
+    return f"acknowledged {command!r}" if command == "setting" else f"cmd {command!r}"
+
+
+def recording(subscriber: Subscriber, recorder: Recorder) -> Subscriber:
+    """Return a subscriber that also records what arrives, and when."""
+
+    async def subscribe(
+        login: BrokerLogin,
+        topic: str,
+        received: Callable[[bytes], None],
+        lost: Callable[[], None],
+    ) -> Subscription:
+        def record(payload: bytes) -> None:
+            recorder.log("arrived", describe_payload(payload))
+            received(payload)
+
+        return await subscriber(login, topic, record, lost)
+
+    return subscribe
 
 
 def snapshot(state: BedState) -> dict[str, Any]:
@@ -129,6 +173,7 @@ class Check:
         except GhostBedError as err:
             self._recorder.log("check", f"FAILED: {what}: {type(err).__name__}")
             return False
+        self._recorder.log("send", "accepted by the cloud")
         return True
 
     def _steps(self, before: BedState) -> list[Step]:
@@ -143,6 +188,10 @@ class Check:
             if response != ClimateResponse.GENTLE
             else ClimateResponse.STANDARD
         )
+
+        async def undo_target() -> None:
+            await client.set_temperature(left, target)
+
         return [
             Step(
                 f"sounds {'on' if muted else 'off'}",
@@ -157,11 +206,14 @@ class Check:
                 lambda s: s.left.power is True,
                 lambda: client.send(commands.set_power(left=False)),
             ),
-            Step(
-                f"left target {new_target}",
-                lambda: client.set_temperature(left, new_target),
-                lambda s: s.left.target_temperature == new_target,
-                lambda: client.set_temperature(left, target),
+            *(
+                Step(
+                    f"left target {new_target}, try {number}",
+                    lambda: client.set_temperature(left, new_target),
+                    lambda s: s.left.target_temperature == new_target,
+                    undo_target,
+                )
+                for number in range(1, TARGET_TRIES + 1)
             ),
             Step(
                 f"left response {new_response.name}",
@@ -218,9 +270,10 @@ class Check:
 
     async def _try(self, step: Step, start: dict[str, Any]) -> None:
         right = {k: v for k, v in start.items() if k.startswith("right")}
-        passed = await self._send(step.name, step.do) and await self._wait(
+        seen = await self._send(step.name, step.do) and await self._wait(
             step.name, step.done
         )
+        passed = seen
         await asyncio.sleep(PAUSE)
         now = snapshot(self._client.state)
         if changed := {k: now[k] for k in right if now[k] != right[k]}:
@@ -228,9 +281,11 @@ class Check:
             passed = False
         if step.name != "left on":
             undone = await self._send(f"undo {step.name}", step.undo)
-            passed &= undone and await self._wait(
-                f"undo {step.name}", lambda s: not step.done(s)
-            )
+            # If it was never seen, then there is nothing to see being undone.
+            if seen:
+                passed &= undone and await self._wait(
+                    f"undo {step.name}", lambda s: not step.done(s)
+                )
             await asyncio.sleep(PAUSE)
         self.results[step.name] = passed
 
@@ -247,7 +302,8 @@ class Check:
                     lambda: self._client.send(commands.set_power(right=False)),
                 )
             # Backwards, so that power goes last. Setting others can turn it on.
-            for step in reversed(tried):
+            # A command that was tried several times only needs undoing once.
+            for step in reversed(list({step.undo: step for step in tried}.values())):
                 if step.name == "left on":
                     await asyncio.sleep(SETTLE)
                 await self._send(f"undo {step.name}", step.undo)
@@ -275,7 +331,9 @@ async def _main(args: argparse.Namespace, recorder: Recorder) -> int:
         if len(beds) != 1:
             recorder.log("cloud", f"This needs one bed, not {len(beds)}")
             return 1
-        client = GhostBedCloudClient(cloud, beds[0].id)
+        client = GhostBedCloudClient(
+            cloud, beds[0].id, subscriber=recording(paho_subscriber(), recorder)
+        )
         await client.connect()
         recorder.log("cloud", "connected, and the bed is reporting")
         try:
