@@ -258,9 +258,11 @@ class Api:
         code = reply.get("code")
         message = str(reply.get("message")).replace(self._email, "<email>")
         # Hide anything else private, in case the server repeats what it was sent.
-        for value in (*(body or {}).values(), self._token, self._renewal):
-            if value and isinstance(value, str):
-                message = message.replace(value, "<hidden>")
+        sent = (*(body or {}).values(), self._token, self._renewal)
+        values = [value for value in sent if value and isinstance(value, str)]
+        # Longest first, as one could contain another.
+        for value in sorted(values, key=len, reverse=True):
+            message = message.replace(value, "<hidden>")
         self._recorder.log("api", f"{path}: HTTP {status}, code {code}, {message!r}")
         if code != OK:
             raise CloudError(f"{path}: {message}")

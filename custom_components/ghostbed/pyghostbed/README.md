@@ -1,7 +1,7 @@
 # pyghostbed
 
-Bluetooth library for the GhostBed Climate Pro. It connects to the bed, sends
-commands and tracks its state.
+Library for the GhostBed Climate Pro. It connects to the bed over Bluetooth, or
+over Wi-Fi through GhostBed's cloud, sends commands and tracks its state.
 
 It is part of the GhostBed integration for now, but does not depend on Home
 Assistant or the rest of the integration. To use it by itself, copy this folder
@@ -72,9 +72,53 @@ supports writing without a response, that needs an MTU of at least 72.
 
 ## Over Wi-Fi
 
-This library does not use Wi-Fi, but this is how the app does. It was worked out
-from version 1.0.1 of the app and tested with `scripts/cloud_probe.py` on
-2026-12-23. Everything goes through GhostBed's servers. The app has no command
+`GhostBedCloudClient` works like `GhostBedClient`, with the same state and
+commands, but goes through GhostBed's servers. It also needs `aiohttp` and
+`paho-mqtt`. The integration does not use it yet.
+
+```python
+import aiohttp
+
+from pyghostbed.cloud import GhostBedCloud
+from pyghostbed.cloud_client import GhostBedCloudClient
+
+
+def save(refresh_token: str) -> None:
+    """Keep this somewhere private, replacing the last one."""
+
+
+async def main(email: str, password: str) -> None:
+    async with aiohttp.ClientSession() as session:
+        cloud = GhostBedCloud(session, on_refresh_token=save)
+        await cloud.request_code(email)
+        await cloud.sign_in(email, password, input("Emailed code: "))
+        [bed, *_] = await cloud.beds()
+        client = GhostBedCloudClient(cloud, bed.id)
+        await client.connect()
+        print(client.state)
+        await client.disconnect()
+```
+
+Next time, pass the last token that was saved as `refresh_token` instead of
+signing in. Each one works only once, so always keep the newest.
+
+Power, targets, climate response, timers, boost and sounds have been tested on the
+left side of a real bed this way, with `scripts/cloud_check.py`. Schedules, hygiene
+cycles, the unit and self-tests have not, and use the fields that the app sends.
+
+A command that the cloud accepts may still not take effect. In one of three runs,
+the bed sent nothing for 11 and then 20 seconds, then several messages at once. In
+that time the cloud accepted four commands, of which one was acknowledged. A silence
+like that may also be why a new target never showed in the first run.
+
+So the client waits five seconds for each command to be acknowledged. If the bed has
+gone silent, it waits up to 25 more for it to be heard from. Then it sends the
+command again once, and raises `GhostBedConnectionError` if that fails too. The
+command could still arrive after that. Self-tests are never sent twice. Waiting for
+a silent bed has only been tested with a fake one.
+
+This is how the app uses Wi-Fi. It was worked out from version 1.0.1 of the app
+and tested with `scripts/cloud_probe.py` on 2026-12-23. The app has no command
 that changes the broker the bed uses.
 
 Calls are JSON sent with `POST` to `https://climate-pro-api.ghostbed.technology/`.
@@ -100,6 +144,10 @@ HTTP status. The token goes in `Authorization` as it is, without `Bearer`.
 - `lTemp` sets the left target and `lEnable` its power, as strings. The bed
   reported a new target after about 1.6 seconds. As over Bluetooth, setting a
   target turned the side on.
+- The fields of the other commands are in `cloud_commands.py`.
+- After a command, a message with `"cmd": "setting"` arrives on the status topic,
+  mostly within two seconds. The next report can still have the old value. It does
+  not say which command it is for.
 - `deviceTime` is what the app sends: local time in seconds, less eight hours.
 - `setParameters` also has a `factory` field, which probably resets the bed.
 
@@ -107,8 +155,8 @@ The status also has the bed's own readings, which suggest what two messages mean
 The first two bytes of `EA` look like each side's fan speed in percent, and bytes
 6 and 7 of `E9` like a fan's speed in RPM.
 
-Not known: how long an unused `refreshToken` lasts, and whether signing in
-affects the app.
+Signing in did not sign the app out. Not known: how long an unused `refreshToken`
+lasts.
 
 ## Seen on a real bed
 

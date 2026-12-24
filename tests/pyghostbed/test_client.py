@@ -370,8 +370,8 @@ async def test_default_connector(bed: SimulatedBed) -> None:
 
 def test_mqtt_login_is_not_logged() -> None:
     """Message 50 holds the bed's MQTT login, which must stay out of logs."""
-    from custom_components.ghostbed.pyghostbed.client import _describe
+    from custom_components.ghostbed.pyghostbed.base import describe
 
     secret = RawMessage(0x50, b"mqtt://server\x00user\x00password")
-    assert _describe(secret) == "50 (27 bytes not shown)"
-    assert _describe(RawMessage(0x22, b"\x01")) == "22 01"
+    assert describe(secret) == "50 (27 bytes not shown)"
+    assert describe(RawMessage(0x22, b"\x01")) == "22 01"

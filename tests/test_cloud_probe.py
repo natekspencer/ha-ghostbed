@@ -292,13 +292,13 @@ async def test_interrupted_twice(
 async def test_server_messages_are_hidden(capsys: pytest.CaptureFixture[str]) -> None:
     """What was sent is not shown if the server repeats it."""
     email = "someone@example.com"
-    reply = {"code": 500, "message": f"{email} {SECRET} 654321 is wrong"}
+    reply = {"code": 500, "message": f"{email} {SECRET} t is wrong"}
     response = Mock(status=200, json=AsyncMock(return_value=reply))
     session = MagicMock()
     session.post.return_value.__aenter__.return_value = response
     api = cloud_probe.Api(session, Recorder(None), email)
     with pytest.raises(CloudError) as err:
-        await api.sign_in(SECRET, "654321")
+        await api.sign_in(SECRET, "t")
     for text in (str(err.value), capsys.readouterr().out):
         assert "<email> <hidden> <hidden> is wrong" in text
 
