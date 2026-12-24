@@ -56,6 +56,19 @@ def test_bed() -> None:
     ]
 
 
+def test_unit() -> None:
+    """Each temperature has the unit that it was in."""
+    celsius = replace(
+        BED,
+        unit=TemperatureUnit.CELSIUS,
+        left=replace(BED.left, target_temperature=19),
+    )
+    assert describe_changes(BED, celsius) == [
+        "left target temperature 66 °F → 19 °C",
+        "unit fahrenheit → celsius",
+    ]
+
+
 def test_boost_ends() -> None:
     """No boost is a value too, unlike others that are not known."""
     boosting = replace(BED, left=replace(BED.left, boost_remaining=5))

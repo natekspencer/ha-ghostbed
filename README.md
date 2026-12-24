@@ -99,10 +99,12 @@ include neither.
 A bed can use both, so that one takes over when the other fails:
 
 - **Set up over Bluetooth:** sign in when the setup offers it. To do it later, open the
-  three-dot menu of the bed's entry on the integration page and select **Reconfigure**. If Bluetooth keeps failing,
-  Home Assistant also suggests this under **Settings** > **Repairs**.
+  three-dot menu of the bed's entry on the integration page and select
+  **Reconfigure**. If Bluetooth keeps failing, Home Assistant also suggests this under
+  **Settings** > **Repairs**.
 - **Set up over Wi-Fi:** there is nothing to do. Home Assistant uses Bluetooth when
-  the bed comes into range.
+  the bed comes into range. This needs the bed's Bluetooth address, which GhostBed
+  normally has. If yours stays on Wi-Fi, remove the bed and set it up over Bluetooth.
 
 Bluetooth is preferred unless you change **Connection preference**, on the bed's
 device page or in the options of its entry:
@@ -111,7 +113,7 @@ device page or in the options of its entry:
 | --- | --- |
 | Prefer Bluetooth | Uses Wi-Fi only while Bluetooth does not work |
 | Prefer Wi-Fi | Uses Bluetooth only while Wi-Fi does not work |
-| Bluetooth only | Never controls the bed over Wi-Fi |
+| Bluetooth only | Never controls the bed over Wi-Fi, but still checks your account every night |
 | Wi-Fi only | Never connects over Bluetooth |
 
 After a connection fails, Home Assistant leaves it for 5 minutes before trying to

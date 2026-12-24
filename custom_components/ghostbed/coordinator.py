@@ -446,6 +446,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         self._paused_until.pop(connection, None)
         # A lost connection may still have something to close.
         if old and old is not client:
+            self.async_update_listeners()  # Waiting for a command can take a while.
             await old.wait_until_idle()
             await old.disconnect()
 
