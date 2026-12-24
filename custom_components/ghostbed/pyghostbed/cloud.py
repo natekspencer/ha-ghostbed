@@ -13,7 +13,12 @@ import aiohttp
 
 from .const import Side
 from .exceptions import GhostBedAuthError, GhostBedConnectionError, GhostBedError
-from .sleep import SleepReport
+from .sleep import (
+    SleepReport,
+    SleepWindow,
+    windows_from_reply,
+    windows_to_fields,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -163,6 +168,24 @@ class GhostBedCloud:
                     "lang": "en",
                 },
             )
+        )
+
+    async def sleep_windows(self, bed_id: str) -> dict[Side, SleepWindow]:
+        """Return the part of the day that each side's reports cover."""
+        return windows_from_reply(
+            await self._call("ghost/sleepWindow/getSleepWindow", {"macId": bed_id})
+        )
+
+    async def set_sleep_windows(
+        self, bed_id: str, windows: dict[Side, SleepWindow]
+    ) -> None:
+        """Set the windows, which can only be done for both sides at once.
+
+        The cloud then makes new reports, also for nights that have ended.
+        """
+        await self._call(
+            "ghost/sleepWindow/updateSleepWindow",
+            {"macId": bed_id, **windows_to_fields(windows)},
         )
 
     async def _call(self, path: str, body: dict[str, Any] | None = None) -> Any:

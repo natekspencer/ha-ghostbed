@@ -2,9 +2,10 @@
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time
 from typing import Any, Self
 
+from .const import Side
 from .exceptions import GhostBedError
 
 _DURATION = re.compile(r"(?:(\d+)h)?\s*(?:(\d+)m?)?")
@@ -28,6 +29,54 @@ def _time(value: Any) -> datetime | None:
 
 def _number(value: Any) -> int | None:
     return round(value) if isinstance(value, int | float) else None
+
+
+@dataclass(frozen=True, slots=True)
+class SleepWindow:
+    """The part of the day that one side's reports cover, in local time."""
+
+    start: time
+    end: time
+
+
+# What the official app shows if the cloud has none.
+DEFAULT_WINDOW = SleepWindow(time(22, 0), time(6, 30))
+
+_WINDOW_FIELDS = {Side.LEFT: ("lInBed", "lUpBed"), Side.RIGHT: ("rInBed", "rUpBed")}
+
+
+def windows_from_reply(data: Any) -> dict[Side, SleepWindow]:
+    """Return each side's window from a reply."""
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise GhostBedError("The cloud sent an invalid sleep window")
+    windows = {}
+    for side, (start, end) in _WINDOW_FIELDS.items():
+        try:
+            windows[side] = SleepWindow(
+                _clock(data.get(start), DEFAULT_WINDOW.start),
+                _clock(data.get(end), DEFAULT_WINDOW.end),
+            )
+        except (TypeError, ValueError) as err:
+            raise GhostBedError("The cloud sent an invalid sleep window") from err
+    return windows
+
+
+def windows_to_fields(windows: dict[Side, SleepWindow]) -> dict[str, str]:
+    """Return what to send for the windows of both sides."""
+    return {
+        field: f"{value:%H:%M}"
+        for side, (start, end) in _WINDOW_FIELDS.items()
+        for field, value in (
+            (start, windows[side].start),
+            (end, windows[side].end),
+        )
+    }
+
+
+def _clock(value: Any, default: time) -> time:
+    return default if value is None else time.fromisoformat(value)
 
 
 @dataclass(frozen=True, slots=True)

@@ -166,6 +166,9 @@ read with `scripts/sleep_probe.py` on 2026-12-24:
   If nobody slept, the values are zero.
 - `getMacWeekReport`, with `beginTime` and `endTime`, and `getMacMoonReport`, with
   `moonTime`, have averages. `ghost/sleepWindow/getSleepWindow` has the window.
+- `ghost/sleepWindow/updateSleepWindow` sets it. It takes `macId` and both sides'
+  times, such as `22:00`: `lInBed`, `lUpBed`, `rInBed` and `rUpBed`. Reports only
+  cover the window, and changing it in the app also changed that of a past night.
 - The bed's topic also has `lz_sleep_…` messages, which the app does not use. The
   reports are probably made from them.
 

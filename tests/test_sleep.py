@@ -13,10 +13,15 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.ghostbed.const import CONF_REFRESH_TOKEN
-from custom_components.ghostbed.pyghostbed import GhostBedError
-from custom_components.ghostbed.pyghostbed.sleep import SleepReport
+from custom_components.ghostbed.pyghostbed import GhostBedError, Side
+from custom_components.ghostbed.pyghostbed.sleep import (
+    DEFAULT_WINDOW,
+    SleepReport,
+    windows_from_reply,
+)
 from tests.common import MockConfigEntry, async_fire_time_changed
 
 from .fake_cloud import BED, EMAIL, FakeCloud
@@ -224,6 +229,58 @@ async def test_signed_out(
     await _wait(hass, freezer, hours=2)
     [flow] = hass.config_entries.flow.async_progress()
     assert flow["context"]["source"] == SOURCE_REAUTH
+
+
+async def _set_time(hass: HomeAssistant, entity_id: str, time: str) -> None:
+    await hass.services.async_call(
+        "time", "set_value", {"entity_id": entity_id, "time": time}, blocking=True
+    )
+
+
+async def test_window(
+    hass: HomeAssistant,
+    cloud: FakeCloud,
+    account: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The sleep window can be changed, which changes the report."""
+    cloud.reports[1, WEDNESDAY[0]] = _report(*WEDNESDAY, sleepScore=60)
+    await _set_up(hass, account)
+    window = "time.bed_{}_side_sleep_window_{}"
+    assert _state(hass, window.format("left", "start")) == "22:00:00"
+    assert _state(hass, window.format("left", "end")) == "07:00:00"
+    assert _state(hass, window.format("right", "start")) == "23:15:00"
+    assert _state(hass, window.format("right", "end")) == "08:00:00"
+
+    # Changes in the app since then are kept.
+    assert cloud.window
+    cloud.window["rUpBed"] = "09:00"
+    cloud.reports[1, WEDNESDAY[0]] = _report(*WEDNESDAY)
+    await _set_time(hass, window.format("left", "end"), "07:45:00")
+    await _set_time(hass, window.format("left", "start"), "00:00:00")
+    assert cloud.window == {
+        **{"lInBed": "00:00", "lUpBed": "07:45"},
+        **{"rInBed": "23:15", "rUpBed": "09:00"},
+    }
+    assert _state(hass, window.format("left", "start")) == "00:00:00"
+    assert _state(hass, window.format("left", "end")) == "07:45:00"
+    assert _state(hass, window.format("right", "end")) == "09:00:00"
+    await _wait(hass, freezer, seconds=30)
+    assert _state(hass) == "82"
+
+    cloud.reports_fail = True
+    with pytest.raises(HomeAssistantError):
+        await _set_time(hass, window.format("left", "end"), "08:00:00")
+    assert _state(hass, window.format("left", "end")) == "07:45:00"
+
+
+def test_odd_windows() -> None:
+    """A window that was never set is the app's, and other replies are refused."""
+    assert windows_from_reply(None) == dict.fromkeys(Side, DEFAULT_WINDOW)
+    replies: list[Any] = [[], {"lInBed": "x"}, {"rUpBed": 7}]
+    for reply in replies:
+        with pytest.raises(GhostBedError):
+            windows_from_reply(reply)
 
 
 async def test_no_account(hass: HomeAssistant, setup: MockConfigEntry) -> None:

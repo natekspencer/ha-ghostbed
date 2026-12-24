@@ -1,7 +1,7 @@
 """Base entities for the GhostBed integration."""
 
 from collections.abc import Awaitable
-from typing import Any
+from typing import Any, override
 
 from homeassistant.const import CONF_DEVICE_ID
 from homeassistant.exceptions import HomeAssistantError
@@ -23,6 +23,7 @@ from .pyghostbed import (
     Side,
     SideState,
 )
+from .sleep import GhostBedSleepCoordinator
 
 
 def bed_device_fields(coordinator: GhostBedCoordinator) -> dict[str, Any]:
@@ -114,3 +115,33 @@ class GhostBedSideEntity(GhostBedEntity):
     @property
     def _state(self) -> SideState:
         return self._bed.side(self._side)
+
+
+class GhostBedSleepEntity(GhostBedSideEntity):
+    """An entity of one side with something about sleep, from the cloud."""
+
+    def __init__(
+        self,
+        coordinator: GhostBedCoordinator,
+        sleep: GhostBedSleepCoordinator,
+        description: EntityDescription,
+        side: Side,
+    ) -> None:
+        """Initialize the entity."""
+        super().__init__(coordinator, description, side)
+        self._sleep = sleep
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Also listen for new reports."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._sleep.async_add_listener(self._handle_coordinator_update)
+        )
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether there were reports, which stay true without a connection."""
+        # This is None until the first ones arrive.
+        return bool(self._sleep.data)

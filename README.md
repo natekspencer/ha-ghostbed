@@ -178,9 +178,14 @@ Bluetooth, [add the account](#using-both).
 | Average heart rate, average breathing rate | |
 | Bedtime, wake time | |
 
-They change when the **Sleep window** that is set in the app ends, and are checked
-every half hour. They are unknown from noon if nobody slept on that side. The weekly
-and monthly reports and the timeline are only in the app.
+Each side also has a **Sleep window start** and **Sleep window end**, which are the same
+as in the app. A report only covers that time, so what comes before or after it does
+not count. If you change the window, GhostBed also makes new reports for nights that
+have ended.
+
+The reports change when the window ends, and are checked every half hour. They are
+unknown from noon if nobody slept on that side. The weekly and monthly reports and the
+timeline are only in the app.
 
 ## 💡 Good to know
 

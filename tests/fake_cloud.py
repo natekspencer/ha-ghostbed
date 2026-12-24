@@ -45,6 +45,10 @@ class FakeCloud:
         # Sleep reports by side (1 or 2) and date.
         self.reports: dict[tuple[int, str], dict[str, Any]] = {}
         self.reports_fail = False
+        self.window: dict[str, str] | None = {
+            **{"lInBed": "22:00", "lUpBed": "07:00"},
+            **{"rInBed": "23:15", "rUpBed": "08:00"},
+        }
         self._issued = 0
         self._received: Callable[[bytes], None] | None = None
         self._lost: Callable[[], None] | None = None
@@ -93,6 +97,15 @@ class FakeCloud:
                 if self.reports_fail:
                     return 400, "Not now", None
                 return 200, "", self.reports.get((body["type"], body["reportTime"]))
+            case "sleepWindow/getSleepWindow":
+                assert body == {"macId": BED["devId"]}
+                return 200, "", self.window
+            case "sleepWindow/updateSleepWindow":
+                assert body.pop("macId") == BED["devId"]
+                if self.reports_fail:
+                    return 400, "Not now", None
+                self.window = body
+                return 200, "", body
             case "ghostBedParameters/setParameters":
                 assert body.pop("devId") == BED["devId"]
                 assert body.pop("deviceTime")

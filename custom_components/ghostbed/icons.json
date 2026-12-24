@@ -104,6 +104,12 @@
     "time": {
       "daily_hygiene_start": {
         "default": "mdi:clock-start"
+      },
+      "sleep_window_end": {
+        "default": "mdi:clock-end"
+      },
+      "sleep_window_start": {
+        "default": "mdi:clock-start"
       }
     }
   }

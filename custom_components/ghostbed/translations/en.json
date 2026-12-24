@@ -231,6 +231,12 @@
     "time": {
       "daily_hygiene_start": {
         "name": "Daily hygiene start"
+      },
+      "sleep_window_end": {
+        "name": "Sleep window end"
+      },
+      "sleep_window_start": {
+        "name": "Sleep window start"
       }
     }
   },
