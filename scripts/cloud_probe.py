@@ -257,8 +257,12 @@ class Api:
             raise CloudError(f"{path}: HTTP {status} without a JSON object")
         code = reply.get("code")
         message = str(reply.get("message")).replace(self._email, "<email>")
-        if bed_id := (body or {}).get("devId"):
-            message = message.replace(bed_id, "<bed>")
+        # Hide anything else private, in case the server repeats what it was sent.
+        sent = (*(body or {}).values(), self._token, self._renewal)
+        values = [value for value in sent if value and isinstance(value, str)]
+        # Longest first, as one could contain another.
+        for value in sorted(values, key=len, reverse=True):
+            message = message.replace(value, "<hidden>")
         self._recorder.log("api", f"{path}: HTTP {status}, code {code}, {message!r}")
         if code != OK:
             raise CloudError(f"{path}: {message}")
@@ -415,7 +419,8 @@ async def nudge_left(bed: Bed, send: Send, recorder: Recorder) -> bool:
         return False
     before = bed.state
     for side in (before.left, before.right):
-        if side.hygiene_running or side.timer_remaining or side.boost_remaining:
+        boosting = side.boost_remaining is not None  # 0 in its last minute.
+        if side.hygiene_running or side.timer_remaining or boosting:
             recorder.log("check", "FAILED: a cycle, timer or boost is running")
             return False
     target = before.left.target_temperature
@@ -435,7 +440,10 @@ async def nudge_left(bed: Bed, send: Send, recorder: Recorder) -> bool:
         try:
             restored = await asyncio.shield(restoring)
         except asyncio.CancelledError:
-            await restoring  # Finish, even if interrupted while restoring.
+            try:
+                await restoring  # Finish, even if interrupted while restoring.
+            except asyncio.CancelledError:
+                recorder.log("check", f"CHECK THE BED: it was {_settings(before)}")
             raise
     return seen and restored
 
@@ -444,7 +452,7 @@ async def _restore(bed: Bed, before: BedState, send: Send, recorder: Recorder) -
     async def attempt(fields: dict[str, str]) -> None:
         try:
             await send(fields)
-        except (CloudError, aiohttp.ClientError, OSError) as err:
+        except Exception as err:  # Whatever it is, the rest has to be sent.
             recorder.log("check", f"FAILED: sending {fields}: {type(err).__name__}")
 
     for _ in range(2):
@@ -455,10 +463,9 @@ async def _restore(bed: Bed, before: BedState, send: Send, recorder: Recorder) -
                 await attempt({f"{key}Temp": str(target)})
         # Setting a target can turn a side on, so power goes last.
         await asyncio.sleep(SETTLE)
+        # Also sent if a side seems off, as its last report could be missing.
         for side, key in ((Side.LEFT, "l"), (Side.RIGHT, "r")):
-            if before.side(side).power is False and (
-                side is Side.LEFT or bed.state.side(side).power
-            ):
+            if before.side(side).power is False:
                 await attempt({f"{key}Enable": "0"})
         await asyncio.sleep(SETTLE)
         if await bed.wait(
@@ -552,6 +559,9 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
                     bed, lambda fields: api.send(ids[0], fields), recorder
                 )
                 recorder.log("check", f"nudge {'passed' if passed else 'FAILED'}")
+                if failed.is_set():
+                    recorder.log("mqtt", "FAILED: not listening any more")
+                    return 1
                 return 0 if passed else 1
             recorder.log("mqtt", f"listening for {args.seconds:g} seconds")
             with suppress(TimeoutError):

@@ -71,6 +71,8 @@ class Step:
     do: Callable[[], Awaitable[None]]
     done: Test
     undo: Callable[[], Awaitable[None]]
+    # What it changes, as named in a snapshot.
+    value: str
 
 
 def describe_payload(payload: bytes) -> str:
@@ -114,7 +116,8 @@ def snapshot(state: BedState) -> dict[str, Any]:
             f"{name} target": side.target_temperature,
             f"{name} response": side.climate_response,
             f"{name} timer": bool(side.timer_remaining),
-            f"{name} boost": bool(side.boost_remaining),
+            # This is 0 in its last minute.
+            f"{name} boost": side.boost_remaining is not None,
             f"{name} hygiene": side.hygiene_running,
         }
     return values
@@ -182,7 +185,7 @@ class Check:
         self._recorder.log("send", what)
         try:
             await send()
-        except GhostBedError as err:
+        except Exception as err:  # Whatever it is, the rest has to be undone.
             self._recorder.log("check", f"FAILED: {what}: {type(err).__name__}")
             return False
         self._recorder.log("send", "done")
@@ -210,6 +213,7 @@ class Check:
                 lambda: client.send(commands.set_muted(not muted)),
                 lambda s: s.muted is not muted,
                 lambda: client.send(commands.set_muted(muted)),
+                "muted",
             ),
             # Power stays on for the rest, and goes off after them.
             Step(
@@ -217,6 +221,7 @@ class Check:
                 lambda: client.send(commands.set_power(left=True)),
                 lambda s: s.left.power is True,
                 lambda: client.send(commands.set_power(left=False)),
+                "left power",
             ),
             *(
                 Step(
@@ -224,6 +229,7 @@ class Check:
                     lambda: client.set_temperature(left, new_target),
                     lambda s: s.left.target_temperature == new_target,
                     undo_target,
+                    "left target",
                 )
                 for number in range(1, TARGET_TRIES + 1)
             ),
@@ -232,6 +238,7 @@ class Check:
                 lambda: client.set_climate_response(left, new_response),
                 lambda s: s.left.climate_response == new_response,
                 lambda: client.set_climate_response(left, ClimateResponse(response)),
+                "left response",
             ),
             Step(
                 f"left timer {TIMER_MINUTES} minutes",
@@ -241,6 +248,7 @@ class Check:
                     TIMER_MINUTES - 2 <= (s.left.timer_remaining or 0) <= TIMER_MINUTES
                 ),
                 lambda: client.send(commands.set_timer(left, 0)),
+                "left timer",
             ),
             Step(
                 f"left boost {BOOST_MINUTES} minutes",
@@ -249,6 +257,7 @@ class Check:
                     BOOST_MINUTES - 2 <= (s.left.boost_remaining or 0) <= BOOST_MINUTES
                 ),
                 lambda: client.set_boost(left, 0),
+                "left boost",
             ),
         ]
 
@@ -268,6 +277,15 @@ class Check:
         if busy:
             self._recorder.log("check", f"FAILED: turn these off first: {busy}")
             return False
+        # These could not be put back.
+        target, response = before.left.target_temperature, before.left.climate_response
+        assert target is not None
+        if (
+            not before.unit.min_temperature <= target <= before.unit.max_temperature
+            or response not in list(ClimateResponse)
+        ):
+            self._recorder.log("check", "FAILED: the left target or response is odd")
+            return False
         steps = self._steps(before)
         tried: list[Step] = []
         restored = False
@@ -280,7 +298,10 @@ class Check:
             try:
                 restored = await asyncio.shield(restoring)
             except asyncio.CancelledError:
-                await restoring  # Finish, even if interrupted while restoring.
+                try:
+                    await restoring  # Finish, even if interrupted while restoring.
+                except asyncio.CancelledError:
+                    self._recorder.log("check", f"CHECK THE BED: it was {start}")
                 raise
         self.results["everything as before"] = restored
         return all(self.results.values())
@@ -301,7 +322,8 @@ class Check:
             # If it was never seen, then there is nothing to see being undone.
             if seen:
                 passed &= undone and await self._wait(
-                    f"undo {step.name}", lambda s: not step.done(s)
+                    f"undo {step.name}",
+                    lambda s: snapshot(s)[step.value] == start[step.value],
                 )
             await asyncio.sleep(PAUSE)
         self.results[step.name] = passed
@@ -325,6 +347,9 @@ class Check:
                     await asyncio.sleep(SETTLE)
                 await self._send(f"undo {step.name}", step.undo)
             await asyncio.sleep(SETTLE)
+            # Connecting again forgets the state, so that only new reports count.
+            await self._send("disconnect", self._client.disconnect)
+            await self._send("reconnect", self._client.connect)
             if self._client.connected and await self._wait(
                 "everything as before", lambda s: snapshot(s) == start
             ):

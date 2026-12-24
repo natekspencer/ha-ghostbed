@@ -236,12 +236,56 @@ async def test_interrupted_while_restoring(bed: FakeBed) -> None:
 async def test_not_while_in_use(bed: FakeBed, field: str) -> None:
     """Nothing is sent if a side is on."""
     if field == "lBoost":
-        bed.values |= {"lBoostEn": 1, "lBoostLeft": 5}
+        bed.values |= {"lBoostEn": 1, "lBoostLeft": 0}  # Its last minute.
     else:
         bed.values[field] = 1
     check, client = await _check(bed)
     assert not await check.run()
     assert not bed.sent
+    await client.disconnect()
+
+
+@pytest.mark.parametrize(("field", "value"), [("lTemp", 105), ("lRun", 9)])
+async def test_not_if_it_cannot_be_put_back(
+    bed: FakeBed, field: str, value: int
+) -> None:
+    """Nothing is sent if the bed has a value that cannot be set."""
+    bed.values[field] = value
+    check, client = await _check(bed)
+    assert not await check.run()
+    assert not bed.sent
+    await client.disconnect()
+
+
+async def test_undone_to_something_else(bed: FakeBed) -> None:
+    """Changing to any other value does not count as undone."""
+    tries: list[dict[str, str]] = []
+
+    def hook(fields: dict[str, str]) -> None:
+        if fields.get("lRun") == "0" and not tries:
+            tries.append(fields)
+            fields["lRun"] = "2"
+
+    bed.hook = hook
+    check, client = await _check(bed)
+    assert not await check.run()
+    assert not check.results["left response GENTLE"]
+    assert check.results["everything as before"]
+    await client.disconnect()
+
+
+async def test_restore_needs_new_reports(bed: FakeBed) -> None:
+    """If the bed cannot be reached at the end, it is not called restored."""
+    check, client = await _check(bed)
+    connect = client.connect
+
+    async def refused() -> None:
+        raise GhostBedConnectionError("no")
+
+    client.connect = refused  # type: ignore[method-assign]
+    assert not await check.run()
+    assert not check.results["everything as before"]
+    client.connect = connect  # type: ignore[method-assign]
     await client.disconnect()
 
 

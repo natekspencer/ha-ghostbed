@@ -4,11 +4,16 @@ import asyncio
 import json
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, TextIO, cast
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 
-from custom_components.ghostbed.pyghostbed import RawMessage, encode_frame
+from custom_components.ghostbed.pyghostbed import (
+    BedState,
+    RawMessage,
+    SideState,
+    encode_frame,
+)
 from scripts import cloud_probe
 from scripts.cloud_probe import (
     Bed,
@@ -199,7 +204,21 @@ async def test_nudge_not_seen(monkeypatch: pytest.MonkeyPatch) -> None:
     """If the bed does not react, everything is still put back."""
     fake, passed = await _nudge(monkeypatch, (False, False), deaf=True)
     assert not passed
-    assert fake.sent == [{"lTemp": "81"}, {"lTemp": "80"}, {"lEnable": "0"}]
+    off = [{"lEnable": "0"}, {"rEnable": "0"}]
+    assert fake.sent == [{"lTemp": "81"}, {"lTemp": "80"}, *off]
+
+
+@pytest.mark.parametrize("minutes", [0, 60])
+async def test_nudge_refuses_a_boost(minutes: int) -> None:
+    """Nothing is sent while a boost is on, also in its last minute."""
+    recorder = Recorder(None)
+    fake = FakeBed(Bed(recorder), (False, False))
+    fake.bed.state = BedState(left=SideState(boost_remaining=minutes))
+    task = asyncio.create_task(nudge_left(fake.bed, fake.send, recorder))
+    await asyncio.sleep(0)
+    fake.report()
+    assert not await task
+    assert fake.sent == []
 
 
 async def test_failed_restore_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -248,6 +267,40 @@ async def test_interrupted_restore_is_finished(monkeypatch: pytest.MonkeyPatch) 
         await task
     assert fake.targets == [80, 80]
     assert fake.power == [False, False]
+
+
+async def test_interrupted_twice(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Stopping the restore as well says how the bed was."""
+    monkeypatch.setattr(cloud_probe, "HOLD", 0)
+    monkeypatch.setattr(cloud_probe, "SETTLE", 10)
+    recorder = Recorder(None)
+    fake = FakeBed(Bed(recorder), (False, False))
+    task = asyncio.create_task(nudge_left(fake.bed, fake.send, recorder))
+    while len(fake.sent) < 2:
+        await asyncio.sleep(0.005)
+        fake.report()
+    for _ in range(2):
+        task.cancel()
+        await asyncio.sleep(0.005)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert "CHECK THE BED: it was ((80, False)" in capsys.readouterr().out
+
+
+async def test_server_messages_are_hidden(capsys: pytest.CaptureFixture[str]) -> None:
+    """What was sent is not shown if the server repeats it."""
+    email = "someone@example.com"
+    reply = {"code": 500, "message": f"{email} {SECRET} t is wrong"}
+    response = Mock(status=200, json=AsyncMock(return_value=reply))
+    session = MagicMock()
+    session.post.return_value.__aenter__.return_value = response
+    api = cloud_probe.Api(session, Recorder(None), email)
+    with pytest.raises(CloudError) as err:
+        await api.sign_in(SECRET, "t")
+    for text in (str(err.value), capsys.readouterr().out):
+        assert "<email> <hidden> <hidden> is wrong" in text
 
 
 def test_failed_recording_is_not_fatal(capsys: pytest.CaptureFixture[str]) -> None:

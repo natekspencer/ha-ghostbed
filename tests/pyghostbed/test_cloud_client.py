@@ -203,6 +203,59 @@ async def test_lost_while_connecting(
     assert cloud.open == 0
 
 
+async def test_lost_after_first_status(
+    cloud: FakeCloud, client: GhostBedCloudClient
+) -> None:
+    """Losing the broker just after the first status is noticed."""
+    cloud.reporting = False
+    task = asyncio.create_task(client.connect())
+    await asyncio.sleep(0.01)
+    cloud.report(_status())
+    assert cloud.lost
+    cloud.lost()
+    with pytest.raises(GhostBedConnectionError, match="lost"):
+        await task
+    assert not client.connected
+    assert cloud.open == 0
+
+
+async def test_lost_during_request(
+    cloud: FakeCloud, client: GhostBedCloudClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Losing the connection does not wait for the cloud's reply."""
+    await client.connect()
+    ended = asyncio.Event()
+
+    async def set_parameters(*_: object) -> None:
+        try:
+            await asyncio.sleep(10)
+        finally:
+            ended.set()
+
+    monkeypatch.setattr(cloud, "set_parameters", set_parameters)
+    task = asyncio.create_task(client.set_temperature(Side.LEFT, 81))
+    await asyncio.sleep(0.01)
+    assert cloud.lost
+    cloud.lost()
+    async with asyncio.timeout(1):
+        with pytest.raises(GhostBedConnectionError, match="lost"):
+            await task
+    assert ended.is_set()
+    await client.disconnect()
+
+
+@pytest.mark.parametrize("minutes", [-1, 0xFFFF])
+async def test_invalid_boost(
+    cloud: FakeCloud, client: GhostBedCloudClient, minutes: int
+) -> None:
+    """Boost has the same limits as over Bluetooth."""
+    await client.connect()
+    with pytest.raises(ValueError, match="Minutes"):
+        await client.set_boost(Side.LEFT, minutes)
+    assert cloud.sent == []
+    await client.disconnect()
+
+
 async def test_commands(cloud: FakeCloud, client: GhostBedCloudClient) -> None:
     """Commands are the same as over Bluetooth, but can leave a side out."""
     await client.connect()
