@@ -276,7 +276,12 @@ class Check:
                 tried.append(step)
                 await self._try(step, start)
         finally:
-            restored = await self._restore(tried, start)
+            restoring = asyncio.create_task(self._restore(tried, start))
+            try:
+                restored = await asyncio.shield(restoring)
+            except asyncio.CancelledError:
+                await restoring  # Finish, even if interrupted while restoring.
+                raise
         self.results["everything as before"] = restored
         return all(self.results.values())
 
