@@ -1,10 +1,15 @@
 """Base entities for the GhostBed integration."""
 
 from collections.abc import Awaitable
+from typing import Any
 
 from homeassistant.const import CONF_DEVICE_ID
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
+from homeassistant.helpers.device_registry import (
+    CONNECTION_BLUETOOTH,
+    ChildDeviceInfo,
+    DeviceInfo,
+)
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -20,6 +25,24 @@ from .pyghostbed import (
 )
 
 
+def bed_device_fields(coordinator: GhostBedCoordinator) -> dict[str, Any]:
+    """Return what describes the bed as a device.
+
+    This is not a DeviceInfo, as that cannot be unpacked from Home Assistant 2026.12.
+    """
+    # The cloud may not know a bed's Bluetooth address, and has an ID instead.
+    address = coordinator.address
+    has_id = address == coordinator.config_entry.data.get(CONF_DEVICE_ID)
+    return {
+        "identifiers": {(DOMAIN, address)} if has_id else set(),
+        "connections": set() if has_id else {(CONNECTION_BLUETOOTH, address)},
+        "manufacturer": "GhostBed",
+        "model": "Climate Pro",
+        "name": coordinator.config_entry.title,
+        "sw_version": coordinator.data.firmware_version,
+    }
+
+
 class GhostBedEntity(CoordinatorEntity[GhostBedCoordinator]):
     """An entity of a bed."""
 
@@ -32,16 +55,8 @@ class GhostBedEntity(CoordinatorEntity[GhostBedCoordinator]):
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.address}_{description.key}"
-        # The cloud may not know a bed's Bluetooth address, and has an ID instead.
-        address = coordinator.address
-        has_id = address == coordinator.config_entry.data.get(CONF_DEVICE_ID)
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, address)} if has_id else set(),
-            connections=set() if has_id else {(CONNECTION_BLUETOOTH, address)},
-            manufacturer="GhostBed",
-            model="Climate Pro",
-            name=coordinator.config_entry.title,
-            sw_version=coordinator.data.firmware_version,
+            **bed_device_fields(coordinator)  # type: ignore[typeddict-item]
         )
 
     @property
@@ -72,7 +87,10 @@ class GhostBedEntity(CoordinatorEntity[GhostBedCoordinator]):
 
 
 class GhostBedSideEntity(GhostBedEntity):
-    """An entity of one side of a bed."""
+    """An entity of one side of a bed, which is a device of its own.
+
+    Beds with a single zone have no sides, so there it belongs to the bed.
+    """
 
     def __init__(
         self,
@@ -83,12 +101,15 @@ class GhostBedSideEntity(GhostBedEntity):
         """Initialize the entity."""
         super().__init__(coordinator, description)
         self._side = side
-        key = f"{side.name.lower()}_{description.key}"
-        self._attr_unique_id = f"{coordinator.address}_{key}"
-        # The side is part of the name, so each side has its own translation.
-        self._attr_translation_key = (
-            key if len(coordinator.sides) > 1 else description.key
-        )
+        side_id = f"{coordinator.address}_{side.name.lower()}"
+        self._attr_unique_id = f"{side_id}_{description.key}"
+        self._attr_translation_key = description.key
+        if len(coordinator.sides) > 1:
+            self._attr_device_info = ChildDeviceInfo(
+                identifiers={(DOMAIN, side_id)},
+                parent_device_id=coordinator.device_id,
+                translation_key=f"{side.name.lower()}_side",
+            )
 
     @property
     def _state(self) -> SideState:

@@ -2,12 +2,14 @@
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant
+from homeassistant.helpers import device_registry as dr
 
 from .coordinator import (
     GhostBedConfigEntry,
     GhostBedCoordinator,
     async_forget_bluetooth_troubles,
 )
+from .entity import bed_device_fields
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -25,6 +27,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> 
     coordinator = GhostBedCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    # The sides are devices within this one, so it has to be there first.
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, **bed_device_fields(coordinator)
+    )
+    coordinator.device_id = device.id
     coordinator.async_start()
 
     async def _stop(_: Event) -> None:

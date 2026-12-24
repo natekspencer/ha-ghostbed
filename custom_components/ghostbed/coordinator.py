@@ -155,6 +155,8 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         self.address: str = entry.data[CONF_ADDRESS]
         single_zone = is_single_zone(entry.data[CONF_LOCAL_NAME])
         self.sides = (Side.LEFT,) if single_zone else tuple(Side)
+        self.device_id = ""
+        """The bed in the device registry, set before any entity is added."""
         self.client: BedClient | None = None
         """The client in use, which may have lost its connection."""
         self._client_type: ConnectionType | None = None
@@ -477,9 +479,10 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
             await self.async_refresh()  # Without the delay between requests.
         elif self.connection not in self.connections:
             # The user turned this one off, even though the other does not work.
-            assert self.client
-            await self.client.wait_until_idle()
-            await self.client.disconnect()
+            client = self.client
+            assert client
+            await client.wait_until_idle()  # Another one may be in use after this.
+            await client.disconnect()
 
     def _is_paused(self, connection: ConnectionType) -> bool:
         until = self._paused_until.get(connection)

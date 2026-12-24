@@ -16,7 +16,7 @@ from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .coordinator import GhostBedConfigEntry
+from .coordinator import GhostBedConfigEntry, GhostBedCoordinator
 from .entity import GhostBedSideEntity
 from .pyghostbed import BOOST_MINUTES, Action, Side, TemperatureUnit, commands
 
@@ -55,6 +55,17 @@ class GhostBedClimate(GhostBedSideEntity, ClimateEntity):
         | ClimateEntityFeature.TURN_ON
     )
     _attr_target_temperature_step = 1
+
+    def __init__(
+        self,
+        coordinator: GhostBedCoordinator,
+        description: ClimateEntityDescription,
+        side: Side,
+    ) -> None:
+        """Initialize the entity."""
+        super().__init__(coordinator, description, side)
+        if len(coordinator.sides) > 1:
+            self._attr_name = None  # Named after the side.
 
     @property
     def _unit(self) -> TemperatureUnit:

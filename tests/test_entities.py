@@ -131,7 +131,7 @@ async def test_sensors(
     hass: HomeAssistant, bed: SimulatedBed, setup: MockConfigEntry
 ) -> None:
     """Sensors follow the bed."""
-    assert _get(hass, "sensor.bed_left_heart_rate").state == STATE_UNKNOWN
+    assert _get(hass, "sensor.bed_left_side_heart_rate").state == STATE_UNKNOWN
     assert _get(hass, "sensor.bed_error").state == "none"
     assert _get(hass, "binary_sensor.bed_water_level").state == "off"
     assert _get(hass, "sensor.bed_ambient_temperature").state == "70"
@@ -140,8 +140,8 @@ async def test_sensors(
     bed.right.breathing_rate = 14
     bed.error = ErrorCode.WATER_LOW
     await _report(hass, bed)
-    assert _get(hass, "sensor.bed_left_heart_rate").state == "58"
-    assert _get(hass, "sensor.bed_right_breathing_rate").state == "14"
+    assert _get(hass, "sensor.bed_left_side_heart_rate").state == "58"
+    assert _get(hass, "sensor.bed_right_side_breathing_rate").state == "14"
     assert _get(hass, "sensor.bed_error").state == "water_low"
     assert _get(hass, "binary_sensor.bed_water_level").state == "on"
 
@@ -154,12 +154,12 @@ async def test_timer(
     hass: HomeAssistant, bed: SimulatedBed, setup: MockConfigEntry
 ) -> None:
     """The timer can be set and counts down."""
-    await _call(hass, "number.set_value", "number.bed_right_timer", value=90)
+    await _call(hass, "number.set_value", "number.bed_right_side_timer", value=90)
     bed.advance(30)
     await hass.async_block_till_done()
-    assert _get(hass, "number.bed_right_timer").state == "60"
-    assert _get(hass, "number.bed_left_timer").state == "0"
-    await _call(hass, "number.set_value", "number.bed_right_timer", value=0)
+    assert _get(hass, "number.bed_right_side_timer").state == "60"
+    assert _get(hass, "number.bed_left_side_timer").state == "0"
+    await _call(hass, "number.set_value", "number.bed_right_side_timer", value=0)
     assert bed.right.timer_remaining == 0
 
 
@@ -167,7 +167,7 @@ async def test_climate_response(
     hass: HomeAssistant, bed: SimulatedBed, setup: MockConfigEntry
 ) -> None:
     """Each side's climate response can be set."""
-    entity_id = "select.bed_left_climate_response"
+    entity_id = "select.bed_left_side_climate_response"
     await _call(hass, "select.select_option", entity_id, option="responsive")
     assert _get(hass, entity_id).state == "responsive"
     assert (bed.left.climate_response, bed.right.climate_response) == (2, 0)
@@ -197,7 +197,7 @@ async def test_schedule(
     hass: HomeAssistant, bed: SimulatedBed, setup: MockConfigEntry
 ) -> None:
     """A schedule can be turned on and off without changing the rest of it."""
-    entity_id = "switch.bed_left_schedule"
+    entity_id = "switch.bed_left_side_schedule"
     assert _get(hass, entity_id).state == STATE_UNAVAILABLE
     schedule = Schedule(
         enabled=False,
@@ -230,11 +230,11 @@ async def test_disabled_by_default(
     assert hass.states.get(entity_id) is None
     entity_registry.async_update_entity(entity_id, disabled_by=None)
     entity_registry.async_update_entity(
-        "sensor.bed_left_boost_remaining", disabled_by=None
+        "sensor.bed_left_side_boost_remaining", disabled_by=None
     )
     await hass.config_entries.async_reload(setup.entry_id)
     await hass.async_block_till_done()
-    assert _get(hass, "sensor.bed_left_boost_remaining").state == "0"
+    assert _get(hass, "sensor.bed_left_side_boost_remaining").state == "0"
 
     await _call(hass, "switch.turn_on", entity_id)
     assert bed.left.mode == bed.right.mode == Mode.HYGIENE
