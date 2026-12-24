@@ -6,6 +6,7 @@
       "no_beds_on_account": "This account has no beds. Add the bed in the GhostBed app first.",
       "no_devices_found": "No beds found. Make sure that the bed has power, its Bluetooth is on, and it is in range of Home Assistant or a Bluetooth proxy.",
       "reauth_successful": "Signed in again",
+      "reconfigure_successful": "Your changes were saved",
       "wrong_account": "The bed is not on this account"
     },
     "error": {
@@ -71,6 +72,17 @@
           "password": "Only used to sign in, and not saved"
         }
       },
+      "reconfigure": {
+        "description": "This bed can use Bluetooth and Wi-Fi. To choose between them, use its options or its connection preference.",
+        "menu_options": {
+          "cloud": "Sign in to GhostBed again",
+          "remove_account": "Stop using Wi-Fi"
+        }
+      },
+      "remove_account": {
+        "title": "Stop using Wi-Fi",
+        "description": "Home Assistant forgets your GhostBed account, and only uses Bluetooth for this bed."
+      },
       "user": {
         "description": "Bluetooth is recommended if the bed is in range of Home Assistant or a Bluetooth proxy, as it works without the internet. Wi-Fi goes through GhostBed's servers and needs your GhostBed account.",
         "menu_options": {
@@ -117,6 +129,15 @@
           "standard": "Standard"
         }
       },
+      "connection_preference": {
+        "name": "Connection preference",
+        "state": {
+          "prefer_bluetooth": "Prefer Bluetooth",
+          "prefer_wifi": "Prefer Wi-Fi",
+          "bluetooth_only": "Bluetooth only",
+          "wifi_only": "Wi-Fi only"
+        }
+      },
       "left_climate_response": {
         "name": "Left climate response",
         "state": {
@@ -143,6 +164,14 @@
       },
       "breathing_rate": {
         "name": "Breathing rate"
+      },
+      "connection_type": {
+        "name": "Connection type",
+        "state": {
+          "bluetooth": "Bluetooth",
+          "wifi": "Wi-Fi",
+          "disconnected": "Disconnected"
+        }
       },
       "error": {
         "name": "Error",
@@ -216,6 +245,44 @@
     },
     "signed_out": {
       "message": "GhostBed signed Home Assistant out. Sign in again."
+    }
+  },
+  "issues": {
+    "unreliable_bluetooth": {
+      "title": "{name} has an unreliable Bluetooth connection",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Add Wi-Fi as a backup?",
+            "description": "Home Assistant keeps losing the Bluetooth connection to {name}, or has not been able to reach it for a while.\n\nMoving a Bluetooth adapter or proxy closer to the bed can help. You can also sign in to your GhostBed account, so that Home Assistant uses Wi-Fi whenever Bluetooth does not work.\n\nSelect **Submit** to sign in. The bed has to be on Wi-Fi in the GhostBed app."
+          }
+        },
+        "abort": {
+          "removed": "The bed is no longer set up"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "connection": "Connection preference"
+        },
+        "data_description": {
+          "connection": "With a preferred connection, the other is used while it does not work. With only one, the other is never used."
+        }
+      }
+    }
+  },
+  "selector": {
+    "connection": {
+      "options": {
+        "prefer_bluetooth": "Prefer Bluetooth",
+        "prefer_wifi": "Prefer Wi-Fi",
+        "bluetooth_only": "Bluetooth only",
+        "wifi_only": "Wi-Fi only"
+      }
     }
   }
 }

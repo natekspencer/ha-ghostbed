@@ -1,6 +1,5 @@
 """Test setting up and using a bed over Wi-Fi."""
 
-from collections.abc import Generator
 from typing import Any
 from unittest.mock import patch
 
@@ -28,11 +27,11 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.ghostbed.const import (
+    CONF_CONNECTION,
     CONF_LOCAL_NAME,
     CONF_REFRESH_TOKEN,
     DOMAIN,
 )
-from custom_components.ghostbed.pyghostbed.cloud import GhostBedCloud
 from tests.common import (
     ClientSessionGenerator,
     MockConfigEntry,
@@ -45,25 +44,6 @@ from .fake_cloud import BED, CODE, EMAIL, PASSWORD, FakeCloud
 ADDRESS = "00:00:5E:00:53:01"
 CLIMATE = "climate.bed_left_side"
 LOGIN = {CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD}
-
-
-@pytest.fixture
-def cloud(
-    enable_custom_integrations: None, enable_bluetooth: None
-) -> Generator[FakeCloud]:
-    """Return a fake cloud, which every account uses."""
-    cloud = FakeCloud()
-
-    async def post(_: GhostBedCloud, *args: Any) -> tuple[int, str, Any]:
-        return await cloud.post(*args)
-
-    module = "custom_components.ghostbed.pyghostbed"
-    with (
-        patch(f"{module}.cloud.GhostBedCloud._post", post),
-        patch(f"{module}.cloud_client.paho_subscriber", lambda: cloud.subscribe),
-        patch(f"{module}.cloud_client._FIRST_REPORT_TIMEOUT", 0.05),
-    ):
-        yield cloud
 
 
 @pytest.fixture
@@ -338,6 +318,10 @@ async def test_signed_out(
 ) -> None:
     """Signing in again fixes a token that no longer works."""
     cloud.valid.clear()
+    # Without Bluetooth to fall back to, there is no point in trying again.
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_CONNECTION: "wifi_only"}
+    )
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.SETUP_ERROR

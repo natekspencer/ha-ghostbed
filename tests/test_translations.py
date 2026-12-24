@@ -5,10 +5,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from homeassistant.const import CONF_DEVICE_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.ghostbed.const import CONF_LOCAL_NAME
+from custom_components.ghostbed.const import CONF_LOCAL_NAME, CONF_REFRESH_TOKEN
 from tests.common import MockConfigEntry
 from tests.pyghostbed.simulator import SimulatedBed
 
@@ -33,7 +34,13 @@ async def used(
     keys: set[tuple[str, str]] = set()
     for name in ("GB_B1", "GB_B3"):
         hass.config_entries.async_update_entry(
-            entry, data={**entry.data, CONF_LOCAL_NAME: name}
+            entry,
+            data={
+                **entry.data,
+                CONF_LOCAL_NAME: name,
+                CONF_DEVICE_ID: "device000001",
+                CONF_REFRESH_TOKEN: "token",
+            },
         )
         advertise(hass, bed)
         await hass.config_entries.async_setup(entry.entry_id)

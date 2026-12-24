@@ -3,12 +3,10 @@
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant
 
-from .const import CONF_REFRESH_TOKEN
 from .coordinator import (
-    GhostBedBluetoothCoordinator,
-    GhostBedCloudCoordinator,
     GhostBedConfigEntry,
     GhostBedCoordinator,
+    async_forget_bluetooth_troubles,
 )
 
 PLATFORMS = [
@@ -24,11 +22,7 @@ PLATFORMS = [
 
 async def async_setup_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> bool:
     """Set up a bed from a config entry."""
-    coordinator: GhostBedCoordinator
-    if CONF_REFRESH_TOKEN in entry.data:
-        coordinator = GhostBedCloudCoordinator(hass, entry)
-    else:
-        coordinator = GhostBedBluetoothCoordinator(hass, entry)
+    coordinator = GhostBedCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     coordinator.async_start()
@@ -45,3 +39,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> 
 async def async_unload_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> None:
+    """Clean up after a removed config entry."""
+    async_forget_bluetooth_troubles(hass, entry.entry_id)

@@ -7,8 +7,9 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import ConnectionPreference
 from .coordinator import GhostBedConfigEntry
-from .entity import GhostBedSideEntity
+from .entity import GhostBedEntity, GhostBedSideEntity
 from .pyghostbed import ClimateResponse
 
 PARALLEL_UPDATES = 1
@@ -17,6 +18,12 @@ _CLIMATE_RESPONSE = SelectEntityDescription(
     key="climate_response",
     entity_category=EntityCategory.CONFIG,
     options=["gentle", "standard", "responsive"],
+)
+_CONNECTION = SelectEntityDescription(
+    key="connection_preference",
+    translation_key="connection_preference",
+    entity_category=EntityCategory.CONFIG,
+    options=list(ConnectionPreference),
 )
 
 
@@ -31,6 +38,8 @@ async def async_setup_entry(
         GhostBedResponseSelect(coordinator, _CLIMATE_RESPONSE, side)
         for side in coordinator.sides
     )
+    if coordinator.has_both:
+        async_add_entities((GhostBedConnectionSelect(coordinator, _CONNECTION),))
 
 
 class GhostBedResponseSelect(GhostBedSideEntity, SelectEntity):
@@ -51,3 +60,24 @@ class GhostBedResponseSelect(GhostBedSideEntity, SelectEntity):
                 self._side, ClimateResponse[option.upper()]
             )
         )
+
+
+class GhostBedConnectionSelect(GhostBedEntity, SelectEntity):
+    """Which connections to use."""
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return True, as this may be what gets the bed connected."""
+        return True
+
+    @property
+    @override
+    def current_option(self) -> str:
+        """Return the preference."""
+        return self.coordinator.preference
+
+    @override
+    async def async_select_option(self, option: str) -> None:
+        """Set the preference. Changing the connection happens afterwards."""
+        self.coordinator.async_set_preference(ConnectionPreference(option))

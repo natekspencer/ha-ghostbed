@@ -93,8 +93,30 @@ The password is not saved. Home Assistant keeps the email address and a token th
 stays signed in, and asks you to sign in again if GhostBed ends that. Diagnostics
 include neither.
 
-A bed can only be set up one way at a time. To switch, delete it from the
-integration and add it again.
+#### Using both
+
+A bed can use both, so that one takes over when the other fails:
+
+- **Set up over Bluetooth:** open the three-dot menu of the bed's entry on the
+  integration page, select **Reconfigure** and sign in. If Bluetooth keeps failing,
+  Home Assistant also suggests this under **Settings** > **Repairs**.
+- **Set up over Wi-Fi:** there is nothing to do. Home Assistant uses Bluetooth when
+  the bed comes into range.
+
+Bluetooth is preferred unless you change **Connection preference**, on the bed's
+device page or in the options of its entry:
+
+| Preference | What it does |
+| --- | --- |
+| Prefer Bluetooth | Uses Wi-Fi only while Bluetooth does not work |
+| Prefer Wi-Fi | Uses Bluetooth only while Wi-Fi does not work |
+| Bluetooth only | Never controls the bed over Wi-Fi |
+| Wi-Fi only | Never connects over Bluetooth |
+
+After a connection fails, Home Assistant leaves it for 5 minutes before trying to
+return to it, and for longer if it keeps failing. **Connection type** shows which one
+is in use. To forget your account, select **Reconfigure** and then **Stop using
+Wi-Fi**.
 
 ## 📸 Screenshot
 
@@ -128,6 +150,8 @@ And these for the whole bed:
 | Sounds | |
 | Daily hygiene, daily hygiene start | The one-hour daily cycle |
 | Hygiene cycle | The four-hour cycle. Disabled by default |
+| Connection type | Bluetooth, Wi-Fi or disconnected |
+| Connection preference | Only for beds that can use both. See [above](#using-both) |
 
 The hygiene cycle makes the mattress hot for hours. Only start it when nobody is
 in bed, and keep that in mind before exposing it to a voice assistant or using

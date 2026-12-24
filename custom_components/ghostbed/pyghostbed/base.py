@@ -86,6 +86,11 @@ class BedClient(ABC):
 
         return unsubscribe
 
+    async def wait_until_idle(self) -> None:
+        """Wait for any commands that are being sent."""
+        async with self._write_lock:
+            pass
+
     async def send(self, *messages: RawMessage) -> None:
         """Send messages from the commands module in one frame."""
         async with self._write_lock:

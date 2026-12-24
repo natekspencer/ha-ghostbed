@@ -16,11 +16,14 @@ from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 
 from custom_components.ghostbed.const import CONF_LOCAL_NAME, DOMAIN
+from custom_components.ghostbed.pyghostbed.cloud import GhostBedCloud
 from tests.common import MockConfigEntry
 from tests.pyghostbed.simulator import (
     SimulatedBed,
     SimulatedConnection,
 )
+
+from .fake_cloud import FakeCloud
 
 
 @pytest.fixture
@@ -42,6 +45,25 @@ def bed(
         "custom_components.ghostbed.pyghostbed.client.establish_connection", establish
     ):
         yield bed
+
+
+@pytest.fixture
+def cloud(
+    enable_custom_integrations: None, enable_bluetooth: None
+) -> Generator[FakeCloud]:
+    """Return a fake cloud, which every account uses."""
+    cloud = FakeCloud()
+
+    async def post(_: GhostBedCloud, *args: Any) -> tuple[int, str, Any]:
+        return await cloud.post(*args)
+
+    module = "custom_components.ghostbed.pyghostbed"
+    with (
+        patch(f"{module}.cloud.GhostBedCloud._post", post),
+        patch(f"{module}.cloud_client.paho_subscriber", lambda: cloud.subscribe),
+        patch(f"{module}.cloud_client._FIRST_REPORT_TIMEOUT", 0.05),
+    ):
+        yield cloud
 
 
 @pytest.fixture

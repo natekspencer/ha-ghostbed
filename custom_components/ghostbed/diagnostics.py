@@ -7,7 +7,7 @@ from homeassistant.components import bluetooth
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
-from .coordinator import GhostBedCloudCoordinator, GhostBedConfigEntry
+from .coordinator import GhostBedConfigEntry
 
 # Vital signs are health data. Only whether there is a reading matters here.
 _REDACT_STATE = {"heart_rate", "breathing_rate"}
@@ -21,9 +21,8 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data
     service_info = bluetooth.async_last_service_info(hass, coordinator.address)
     return {
-        "connection": (
-            "wifi" if isinstance(coordinator, GhostBedCloudCoordinator) else "bluetooth"
-        ),
+        "connection": coordinator.connection,
+        "connections": coordinator.connections,
         "connected": coordinator.last_update_success,
         "service_info": async_redact_data(
             service_info.as_dict() if service_info else None, _REDACT_SERVICE_INFO

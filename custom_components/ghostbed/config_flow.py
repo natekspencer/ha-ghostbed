@@ -13,8 +13,11 @@ from homeassistant.components.bluetooth import (
 )
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
+    ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
+    OptionsFlowWithReload,
 )
 from homeassistant.const import (
     CONF_ADDRESS,
@@ -23,15 +26,24 @@ from homeassistant.const import (
     CONF_EMAIL,
     CONF_PASSWORD,
 )
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
 )
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_LOCAL_NAME, CONF_REFRESH_TOKEN, DOMAIN
+from .const import (
+    CONF_CONNECTION,
+    CONF_LOCAL_NAME,
+    CONF_REFRESH_TOKEN,
+    DOMAIN,
+    ConnectionPreference,
+)
 from .pyghostbed import (
     LOCAL_NAME_PREFIX,
     SERVICE_UUID,
@@ -76,10 +88,24 @@ def _cloud_address(bed: CloudBed) -> str:
     return mac if _MAC.fullmatch(mac) else bed.id
 
 
+def _is_same_bed(entry: ConfigEntry, address: str, name: str | None) -> bool:
+    return entry.unique_id == address or (
+        name is not None
+        and _UNIQUE_NAME.fullmatch(name) is not None
+        and entry.data.get(CONF_LOCAL_NAME) == name
+    )
+
+
 def _cloud_title(bed: CloudBed) -> str:
     return bed.name or human_readable_name(
         "Climate Pro", bed.bluetooth_name or "", _cloud_address(bed)
     )
+
+
+def _has_both(entry: ConfigEntry) -> bool:
+    """Return whether a bed can use both Bluetooth and Wi-Fi."""
+    address = entry.data[CONF_ADDRESS]
+    return CONF_REFRESH_TOKEN in entry.data and address != entry.data[CONF_DEVICE_ID]
 
 
 class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -96,15 +122,24 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         self._email = ""
         self._password = ""
 
+    @staticmethod
+    @callback
+    @override
+    def async_get_options_flow(config_entry: ConfigEntry) -> GhostBedOptionsFlow:
+        """Return the options flow."""
+        return GhostBedOptionsFlow()
+
+    @classmethod
+    @callback
+    @override
+    def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
+        """Return whether there is a connection to choose."""
+        return _has_both(config_entry)
+
     def _is_configured(self, address: str, name: str | None) -> bool:
         """Return whether a bed is set up, over Bluetooth or Wi-Fi."""
         return any(
-            entry.unique_id == address
-            or (
-                name is not None
-                and _UNIQUE_NAME.fullmatch(name) is not None
-                and entry.data.get(CONF_LOCAL_NAME) == name
-            )
+            _is_same_bed(entry, address, name)
             for entry in self._async_current_entries(include_ignore=False)
         )
 
@@ -187,6 +222,31 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
                 return await self.async_step_code()
         return self._async_show_cloud_form(errors)
 
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add Wi-Fi to a bed on Bluetooth, or change or remove it."""
+        entry = self._get_reconfigure_entry()
+        self._email = entry.data.get(CONF_EMAIL, "")
+        if CONF_REFRESH_TOKEN not in entry.data:
+            return await self.async_step_cloud()
+        options = ["cloud", *(["remove_account"] if _has_both(entry) else [])]
+        return self.async_show_menu(step_id="reconfigure", menu_options=options)
+
+    async def async_step_remove_account(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Go back to only using Bluetooth."""
+        if user_input is None:
+            return self.async_show_form(step_id="remove_account")
+        entry = self._get_reconfigure_entry()
+        account = {CONF_DEVICE_ID, CONF_EMAIL, CONF_REFRESH_TOKEN}
+        return self.async_update_reload_and_abort(
+            entry,
+            data={k: v for k, v in entry.data.items() if k not in account},
+            options={k: v for k, v in entry.options.items() if k != CONF_CONNECTION},
+        )
+
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
@@ -264,6 +324,16 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_update_reload_and_abort(
                 entry, data_updates={CONF_REFRESH_TOKEN: self._cloud.refresh_token}
             )
+        if self.source == SOURCE_RECONFIGURE:
+            entry = self._get_reconfigure_entry()
+            for bed in beds:
+                if bed.id == entry.data.get(CONF_DEVICE_ID) or _is_same_bed(
+                    entry, _cloud_address(bed), bed.bluetooth_name
+                ):
+                    return self.async_update_reload_and_abort(
+                        entry, data_updates=self._account_data(bed)
+                    )
+            return self.async_abort(reason="wrong_account")
         if not beds:
             return self.async_abort(reason="no_beds_on_account")
         self._cloud_beds = {
@@ -297,9 +367,7 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
                     data={
                         CONF_ADDRESS: address,
                         CONF_LOCAL_NAME: bed.bluetooth_name or "",
-                        CONF_DEVICE_ID: bed.id,
-                        CONF_EMAIL: self._email,
-                        CONF_REFRESH_TOKEN: self._cloud.refresh_token,
+                        **self._account_data(bed),
                     },
                 )
         names = {bed.id: _cloud_title(bed) for bed in self._cloud_beds.values()}
@@ -314,6 +382,14 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
         )
+
+    def _account_data(self, bed: CloudBed) -> dict[str, Any]:
+        assert self._cloud
+        return {
+            CONF_DEVICE_ID: bed.id,
+            CONF_EMAIL: self._email,
+            CONF_REFRESH_TOKEN: self._cloud.refresh_token,
+        }
 
     async def _async_request_code(self) -> dict[str, str]:
         self._cloud = GhostBedCloud(async_get_clientsession(self.hass))
@@ -362,4 +438,29 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_create_entry(
             title=_title(info),
             data={CONF_ADDRESS: info.address, CONF_LOCAL_NAME: info.name},
+        )
+
+
+class GhostBedOptionsFlow(OptionsFlowWithReload):
+    """Choose which connections to use, also while the bed is not connected."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Handle the options."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        current = self.config_entry.options.get(
+            CONF_CONNECTION, ConnectionPreference.PREFER_BLUETOOTH
+        )
+        selector = SelectSelector(
+            SelectSelectorConfig(
+                options=list(ConnectionPreference), translation_key="connection"
+            )
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=probatio.Schema(
+                {probatio.Required(CONF_CONNECTION, default=current): selector}
+            ),
         )
