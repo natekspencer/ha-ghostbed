@@ -138,7 +138,6 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         self._selected: BluetoothServiceInfoBleak | None = None
         self._cloud: GhostBedCloud | None = None
         self._cloud_beds: dict[str, CloudBed] = {}
-        self._new_account: CloudBed | None = None
         self._sign_in_next = False
         self._email = ""
         self._password = ""
@@ -394,11 +393,11 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
             entry = self._get_reconfigure_entry()
             for bed in beds:
                 if _is_same_bed(entry, _cloud_address(bed), bed.bluetooth_name, bed.id):
-                    if CONF_REFRESH_TOKEN not in entry.data:
-                        self._new_account = bed
-                        return await self.async_step_connection()
+                    is_new = CONF_REFRESH_TOKEN not in entry.data
                     return self.async_update_reload_and_abort(
-                        entry, data_updates=self._account_data(bed)
+                        entry,
+                        data_updates=self._account_data(bed),
+                        reason="account_added" if is_new else "reconfigure_successful",
                     )
             return self.async_abort(reason="wrong_account")
         if not beds:
@@ -415,23 +414,6 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
                 {CONF_DEVICE_ID: next(iter(self._cloud_beds))}
             )
         return await self.async_step_cloud_pick()
-
-    async def async_step_connection(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Ask how to use a new account, which does not have to include Wi-Fi."""
-        assert self._new_account
-        if user_input is None:
-            return self.async_show_form(
-                step_id="connection",
-                data_schema=_connection_schema(ConnectionPreference.PREFER_BLUETOOTH),
-            )
-        entry = self._get_reconfigure_entry()
-        return self.async_update_reload_and_abort(
-            entry,
-            data_updates=self._account_data(self._new_account),
-            options={**entry.options, **user_input},
-        )
 
     async def async_step_cloud_pick(
         self, user_input: dict[str, Any] | None = None
