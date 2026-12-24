@@ -1,0 +1,102 @@
+# pyghostbed
+
+Bluetooth library for the GhostBed Climate Pro. It connects to the bed, sends
+commands and tracks its state.
+
+It is part of the GhostBed integration for now, but does not depend on Home
+Assistant or the rest of the integration. To use it by itself, copy this folder
+somewhere and install `bleak`, `bleak-retry-connector` and `cryptography`.
+
+> **Not yet tested on a real bed.** Everything here was worked out from version
+> 1.0 of the official Android app.
+
+## Usage
+
+```python
+import asyncio
+
+from bleak import BleakScanner
+
+from pyghostbed import LOCAL_NAME_PREFIX, GhostBedClient, Side, commands
+
+
+async def main() -> None:
+    device = await BleakScanner.find_device_by_filter(
+        lambda _, advertisement: (advertisement.local_name or "").startswith(
+            LOCAL_NAME_PREFIX
+        )
+    )
+    if device is None:
+        raise SystemExit("No bed found")
+
+    client = GhostBedClient(device)
+    client.subscribe(lambda: print(client.connected, client.state))
+    await client.connect()
+    await asyncio.sleep(2)  # The status arrives shortly after connecting.
+
+    await client.send(commands.set_power(left=True))
+    await client.set_temperature(Side.LEFT, 68)
+    await client.disconnect()
+
+
+asyncio.run(main())
+```
+
+- Use `client.send()` with anything in `commands`. The client has its own
+  methods for temperature, schedule, boost, climate response and daily hygiene,
+  because those depend on values the bed has reported.
+- Single-zone models only use the left side. `is_single_zone(device.name)` tells
+  you which kind a bed is.
+- `connect()` sets the bed's clock. Pass `now` to `GhostBedClient` if the
+  computer's time zone is not the bed's.
+- The client does not reconnect by itself. Listeners are called when the
+  connection is lost, and `connect()` can then be called again. It starts with
+  an empty state, so old values are not mistaken for current ones.
+- Failures to connect or send raise `GhostBedConnectionError`.
+
+## Frame format
+
+| Bytes | Content |
+| --- | --- |
+| 2 | `AA 10` |
+| 1 | Length of the whole frame |
+| 16 × n | Body, encrypted with AES-128-ECB and PKCS#7 padding |
+| 2 | CRC-16/MODBUS of everything before it, low byte first |
+
+The decrypted body is a length, then one or more messages of length, code and
+payload. Each length includes its own byte. The key is the same for every bed.
+
+Frames are written whole, and a schedule takes 69 bytes. If the bed only
+supports writing without a response, that needs an MTU of at least 72.
+
+## Seen on a real bed
+
+A two-zone bed (`GB_B2_…`) with firmware 4.1.87, on 2026-12-23:
+
+- It accepts a connection from something other than the official app.
+- Its write characteristic supports writing with a response.
+- It answers the all-`FF` settings message at once, then sends its full status
+  every 1.5 seconds in one 245-byte frame, split into 20-byte notifications.
+- It reports mode `FE` when no hygiene cycle is running, a schedule of zeros
+  when none has been set up, and zero heart and breathing rates when nobody is
+  in bed.
+- It also sends messages `22`, `B6`, `EA` and `50`, which the app ignores.
+  Message `50` holds the bed's MQTT server and login.
+- Its advertisement has the local name, a 16-bit service UUID `000A` and
+  manufacturer data for company `0x0543`, but not the GATT service UUID.
+
+Commands work without the app: `E1 00 42` set the left target from 65 to 66 °F,
+and the next `E7`, 1.3 seconds later, showed it. The bed took the value in the
+unit it was set to.
+
+## To confirm on a real bed
+
+- Whether it drops idle connections. No keepalive was found in the app.
+- Whether temperatures are in the bed's unit when it is set to Celsius.
+- What `current_temperature` measures, and what the last two bytes of `E7`
+  mean. The right side reported 1 while warmer than its target.
+- What the first byte of `EF` means. It was 1 on a bed set to Fahrenheit, where
+  the app suggests 2.
+- What double-bed mode does, and whether 3 and 4 are the single-zone models.
+- Whether Home Assistant finds the bed by name with passive scanning, as the
+  name may only be in the scan response.

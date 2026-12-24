@@ -1,0 +1,27 @@
+{
+  "domain": "ghostbed",
+  "name": "GhostBed Climate Pro",
+  "bluetooth": [
+    {
+      "connectable": true,
+      "local_name": "GB_B*"
+    },
+    {
+      "connectable": true,
+      "service_uuid": "8653000a-43e6-47b7-9cb0-5fc21d4ae340"
+    }
+  ],
+  "codeowners": [
+    "@natekspencer"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/natekspencer/ha-ghostbed",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/natekspencer/ha-ghostbed/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

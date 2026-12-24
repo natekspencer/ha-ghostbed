@@ -1,0 +1,162 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This bed is already set up",
+      "already_in_progress": "This bed is already being set up",
+      "no_devices_found": "No beds found. Make sure that the bed has power, its Bluetooth is on, and it is in range of Home Assistant or a Bluetooth proxy."
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the bed",
+      "unknown": "Unexpected error"
+    },
+    "flow_title": "{name}",
+    "step": {
+      "bluetooth_confirm": {
+        "description": "Do you want to set up {name}?"
+      },
+      "user": {
+        "data": {
+          "address": "Bed"
+        },
+        "data_description": {
+          "address": "The bed to set up"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "water_low": {
+        "name": "Water level"
+      }
+    },
+    "climate": {
+      "climate": {
+        "name": "Climate"
+      },
+      "left_climate": {
+        "name": "Left side"
+      },
+      "right_climate": {
+        "name": "Right side"
+      }
+    },
+    "number": {
+      "left_timer": {
+        "name": "Left timer"
+      },
+      "right_timer": {
+        "name": "Right timer"
+      },
+      "timer": {
+        "name": "Timer"
+      }
+    },
+    "select": {
+      "climate_response": {
+        "name": "Climate response",
+        "state": {
+          "gentle": "Gentle",
+          "responsive": "Responsive",
+          "standard": "Standard"
+        }
+      },
+      "left_climate_response": {
+        "name": "Left climate response",
+        "state": {
+          "gentle": "Gentle",
+          "responsive": "Responsive",
+          "standard": "Standard"
+        }
+      },
+      "right_climate_response": {
+        "name": "Right climate response",
+        "state": {
+          "gentle": "Gentle",
+          "responsive": "Responsive",
+          "standard": "Standard"
+        }
+      }
+    },
+    "sensor": {
+      "ambient_temperature": {
+        "name": "Ambient temperature"
+      },
+      "boost_remaining": {
+        "name": "Boost remaining"
+      },
+      "breathing_rate": {
+        "name": "Breathing rate"
+      },
+      "error": {
+        "name": "Error",
+        "state": {
+          "none": "None",
+          "not_level": "Not level (E4)",
+          "too_cold": "Too cold (E2)",
+          "too_hot": "Too hot (E3)",
+          "update_failed": "Update failed (E5)",
+          "water_low": "Water low (E1)",
+          "water_overheated": "Water overheated (E6)"
+        }
+      },
+      "heart_rate": {
+        "name": "Heart rate"
+      },
+      "left_boost_remaining": {
+        "name": "Left boost remaining"
+      },
+      "left_breathing_rate": {
+        "name": "Left breathing rate"
+      },
+      "left_heart_rate": {
+        "name": "Left heart rate"
+      },
+      "right_boost_remaining": {
+        "name": "Right boost remaining"
+      },
+      "right_breathing_rate": {
+        "name": "Right breathing rate"
+      },
+      "right_heart_rate": {
+        "name": "Right heart rate"
+      }
+    },
+    "switch": {
+      "daily_hygiene": {
+        "name": "Daily hygiene"
+      },
+      "hygiene_cycle": {
+        "name": "Hygiene cycle"
+      },
+      "left_schedule": {
+        "name": "Left schedule"
+      },
+      "right_schedule": {
+        "name": "Right schedule"
+      },
+      "schedule": {
+        "name": "Schedule"
+      },
+      "sounds": {
+        "name": "Sounds"
+      }
+    },
+    "time": {
+      "daily_hygiene_start": {
+        "name": "Daily hygiene start"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Could not connect to the bed: {error}"
+    },
+    "command_failed": {
+      "message": "Could not send the command: {error}"
+    },
+    "device_not_found": {
+      "message": "Could not find the bed: {reason}"
+    }
+  }
+}

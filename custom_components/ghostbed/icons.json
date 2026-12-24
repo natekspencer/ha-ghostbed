@@ -1,0 +1,97 @@
+{
+  "entity": {
+    "climate": {
+      "climate": {
+        "default": "mdi:bed"
+      },
+      "left_climate": {
+        "default": "mdi:bed"
+      },
+      "right_climate": {
+        "default": "mdi:bed"
+      }
+    },
+    "number": {
+      "left_timer": {
+        "default": "mdi:timer-outline"
+      },
+      "right_timer": {
+        "default": "mdi:timer-outline"
+      },
+      "timer": {
+        "default": "mdi:timer-outline"
+      }
+    },
+    "select": {
+      "climate_response": {
+        "default": "mdi:speedometer"
+      },
+      "left_climate_response": {
+        "default": "mdi:speedometer"
+      },
+      "right_climate_response": {
+        "default": "mdi:speedometer"
+      }
+    },
+    "sensor": {
+      "boost_remaining": {
+        "default": "mdi:rocket-launch"
+      },
+      "breathing_rate": {
+        "default": "mdi:lungs"
+      },
+      "error": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "heart_rate": {
+        "default": "mdi:heart-pulse"
+      },
+      "left_boost_remaining": {
+        "default": "mdi:rocket-launch"
+      },
+      "left_breathing_rate": {
+        "default": "mdi:lungs"
+      },
+      "left_heart_rate": {
+        "default": "mdi:heart-pulse"
+      },
+      "right_boost_remaining": {
+        "default": "mdi:rocket-launch"
+      },
+      "right_breathing_rate": {
+        "default": "mdi:lungs"
+      },
+      "right_heart_rate": {
+        "default": "mdi:heart-pulse"
+      }
+    },
+    "switch": {
+      "daily_hygiene": {
+        "default": "mdi:calendar-sync"
+      },
+      "hygiene_cycle": {
+        "default": "mdi:heat-wave"
+      },
+      "left_schedule": {
+        "default": "mdi:calendar-clock"
+      },
+      "right_schedule": {
+        "default": "mdi:calendar-clock"
+      },
+      "schedule": {
+        "default": "mdi:calendar-clock"
+      },
+      "sounds": {
+        "default": "mdi:volume-high",
+        "state": {
+          "off": "mdi:volume-off"
+        }
+      }
+    },
+    "time": {
+      "daily_hygiene_start": {
+        "default": "mdi:clock-start"
+      }
+    }
+  }
+}

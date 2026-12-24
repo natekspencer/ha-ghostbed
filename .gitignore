@@ -1,0 +1,14 @@
+.apk/
+.claude/
+.DS_Store
+.venv/
+__pycache__/
+.*_cache/
+.coverage
+dist/
+config/*
+!config/configuration.yaml
+
+# Probe recordings and logs can hold the bed's MQTT login.
+*.jsonl
+*.log

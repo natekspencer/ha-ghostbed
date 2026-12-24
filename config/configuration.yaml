@@ -1,0 +1,10 @@
+# Home Assistant configuration for development. See .vscode/launch.json.
+bluetooth:
+frontend:
+history:
+logbook:
+
+logger:
+  default: warning
+  logs:
+    custom_components.ghostbed: debug
