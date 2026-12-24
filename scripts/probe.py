@@ -1,7 +1,8 @@
 """Find a bed, connect to it and record what it sends, without Home Assistant.
 
 With --scan-only it only listens for beds. With --nudge it raises one side's
-target by a degree, then puts it back. Otherwise it connects, and only asks
+target by a degree, then puts it back. With --switch-unit it switches the bed
+to the other unit, then back. Otherwise it connects, and only asks
 the bed for its status, as the official app does on
 opening. Nothing is changed on the bed unless --set-clock is given.
 
@@ -34,6 +35,7 @@ from custom_components.ghostbed.pyghostbed import (
     FrameDecoder,
     RawMessage,
     Side,
+    TemperatureUnit,
     commands,
     encode_frame,
     is_single_zone,
@@ -202,6 +204,8 @@ async def _probe(args: argparse.Namespace, recorder: Recorder) -> int:
         await send(commands.request_status())
         if args.nudge and not await _nudge(args.nudge, send, wait_for, lambda: state):
             return 1
+        if args.switch_unit and not await _switch_unit(send, wait_for, lambda: state):
+            return 1
 
         recorder.log("listen", f"Listening for {args.seconds:g} seconds")
         await asyncio.sleep(args.seconds)
@@ -246,6 +250,56 @@ async def _nudge(
     return restored
 
 
+async def _switch_unit(
+    send: Send, wait_for: WaitFor, get_state: Callable[[], BedState]
+) -> bool:
+    """Switch the bed to the other unit, see what it reports, then switch back."""
+
+    def targets(state: BedState) -> tuple[int | None, int | None]:
+        return state.left.target_temperature, state.right.target_temperature
+
+    if not await wait_for(
+        "status received",
+        lambda s: s.unit is not None and None not in targets(s),
+    ):
+        return False
+    original_unit = get_state().unit
+    original = targets(get_state())
+    assert original_unit is not None
+    other = (
+        TemperatureUnit.CELSIUS
+        if original_unit is TemperatureUnit.FAHRENHEIT
+        else TemperatureUnit.FAHRENHEIT
+    )
+    print(f"\n{original_unit.name}, targets {original}. Switching to {other.name}\n")
+    try:
+        await send(commands.set_temperature_unit(other))
+        if not await wait_for(f"unit {other.name}", lambda s: s.unit is other):
+            return False
+        await wait_for("targets changed", lambda s: targets(s) != original)
+        await asyncio.sleep(_HOLD_SECONDS)
+        print(f"\nIn {other.name} the targets are {targets(get_state())}\n")
+    finally:
+        await send(commands.set_temperature_unit(original_unit))
+        restored = await wait_for(
+            f"unit back to {original_unit.name}", lambda s: s.unit is original_unit
+        )
+        if restored:
+            # Give the targets a moment to come back in the original unit.
+            await wait_for("targets back", lambda s: targets(s) == original)
+            for side, value in zip((Side.LEFT, Side.RIGHT), original, strict=True):
+                if get_state().side(side).target_temperature != value:
+                    assert value is not None
+                    print(f"\n{side.name} target drifted, setting it back to {value}\n")
+                    await send(commands.set_temperature(side, value, original_unit))
+            restored = await wait_for(
+                f"targets back to {original}", lambda s: targets(s) == original
+            )
+        if not restored:
+            print(f"\nCHECK THE BED: unit {original_unit.name}, targets {original}\n")
+    return restored
+
+
 def main() -> int:
     """Run the probe."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -264,6 +318,11 @@ def main() -> int:
         "--nudge",
         choices=["left", "right"],
         help="Raise a side's target by a degree, then put it back",
+    )
+    parser.add_argument(
+        "--switch-unit",
+        action="store_true",
+        help="Switch the bed to the other temperature unit, then back",
     )
     parser.add_argument("--record", type=Path, help="Also write events to this file")
     parser.add_argument(

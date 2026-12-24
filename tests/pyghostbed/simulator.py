@@ -411,8 +411,8 @@ class SimulatedBed:
         return RawMessage(Code.SETTINGS, bytes((not self.muted, self.unit, 1, 1)))
 
     def _fault(self) -> RawMessage:
-        unit = 2 if self.unit is TemperatureUnit.FAHRENHEIT else 0
-        return RawMessage(Code.FAULT, bytes((unit, self.error)))
+        # A real bed sent 1 first, whatever its unit.
+        return RawMessage(Code.FAULT, bytes((1, self.error)))
 
     def _vitals(self) -> RawMessage:
         unknown = (_NO_VALUE, _NO_VALUE)
