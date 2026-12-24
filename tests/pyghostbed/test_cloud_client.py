@@ -22,9 +22,11 @@ from custom_components.ghostbed.pyghostbed import cloud_client as module
 from custom_components.ghostbed.pyghostbed.cloud import BrokerLogin, GhostBedCloud
 from custom_components.ghostbed.pyghostbed.cloud_client import (
     GhostBedCloudClient,
+    is_acknowledgement,
     status_messages,
 )
 
+ACKNOWLEDGEMENT = b'{"cmd": "setting", "code": "x", "data": "x", "time": "x"}'
 NOW = datetime(2026, 12, 16, 22, 15, tzinfo=timezone(timedelta(hours=-7)))
 
 
@@ -44,6 +46,7 @@ class FakeCloud:
         self.sent: list[dict[str, str]] = []
         self.logins = 0
         self.reporting = True
+        self.unacknowledged = 0
         self.topic: str | None = None
         self.received: Callable[[bytes], None] | None = None
         self.lost: Callable[[], None] | None = None
@@ -59,6 +62,10 @@ class FakeCloud:
         assert bed_id == "bed1"
         assert fields.pop("deviceTime")
         self.sent.append(fields)
+        if self.unacknowledged:
+            self.unacknowledged -= 1
+        else:
+            self.report(ACKNOWLEDGEMENT)  # Before the cloud replies.
 
     async def subscribe(
         self,
@@ -215,6 +222,92 @@ async def test_commands(cloud: FakeCloud, client: GhostBedCloudClient) -> None:
     await client.disconnect()
     with pytest.raises(GhostBedConnectionError):
         await client.send(commands.set_power(left=True))
+
+
+@pytest.fixture
+def fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Do not wait long for acknowledgements."""
+    monkeypatch.setattr(module, "_ACKNOWLEDGE_TIMEOUT", 0.02)
+
+
+@pytest.mark.usefixtures("fast")
+async def test_sent_again(cloud: FakeCloud, client: GhostBedCloudClient) -> None:
+    """A command that is not acknowledged is sent once more."""
+    await client.connect()
+    cloud.unacknowledged = 1
+    await client.set_temperature(Side.LEFT, 81)
+    assert cloud.sent == [{"lTemp": "81"}] * 2
+    await client.disconnect()
+
+
+@pytest.mark.usefixtures("fast")
+async def test_never_acknowledged(
+    cloud: FakeCloud, client: GhostBedCloudClient
+) -> None:
+    """A command that is missed twice fails, and the next one still works."""
+    await client.connect()
+    cloud.unacknowledged = 2
+    with pytest.raises(GhostBedConnectionError, match="acknowledge"):
+        await client.set_boost(Side.LEFT, 60)
+    assert len(cloud.sent) == 2
+    assert client.connected
+    await client.set_boost(Side.LEFT, 0)
+    assert len(cloud.sent) == 3
+    await client.disconnect()
+
+
+@pytest.mark.usefixtures("fast")
+async def test_self_test_is_sent_once(
+    cloud: FakeCloud, client: GhostBedCloudClient
+) -> None:
+    """A self-test is not started twice."""
+    await client.connect()
+    cloud.unacknowledged = 1
+    with pytest.raises(GhostBedConnectionError, match="acknowledge"):
+        await client.send(commands.run_self_test())
+    assert cloud.sent == [{"selfTest": "1"}]
+    await client.disconnect()
+
+
+@pytest.mark.parametrize("on_purpose", [True, False])
+async def test_lost_during_command(
+    cloud: FakeCloud, client: GhostBedCloudClient, on_purpose: bool
+) -> None:
+    """A command ends at once if the connection does, and is not sent again."""
+    await client.connect()
+    cloud.unacknowledged = 1
+    task = asyncio.create_task(client.set_temperature(Side.LEFT, 81))
+    await asyncio.sleep(0.01)
+    assert not task.done()
+    if on_purpose:
+        await client.disconnect()
+    else:
+        assert cloud.lost
+        cloud.lost()
+    async with asyncio.timeout(1):
+        with pytest.raises(GhostBedConnectionError, match="lost"):
+            await task
+    assert len(cloud.sent) == 1
+    await client.disconnect()
+
+
+async def test_late_acknowledgement(
+    cloud: FakeCloud, client: GhostBedCloudClient
+) -> None:
+    """An acknowledgement that nothing waits for is ignored."""
+    await client.connect()
+    cloud.report(ACKNOWLEDGEMENT)
+    assert client.connected
+    await client.disconnect()
+
+
+@pytest.mark.parametrize(
+    "payload", [b"", b"[]", b"1", b"{}", b'{"cmd": "log"}', _status()]
+)
+def test_not_acknowledgements(payload: bytes) -> None:
+    """Only one kind of message is an acknowledgement."""
+    assert is_acknowledgement(ACKNOWLEDGEMENT)
+    assert not is_acknowledgement(payload)
 
 
 @pytest.mark.parametrize(

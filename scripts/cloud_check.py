@@ -137,6 +137,18 @@ def differences(old: BedState, new: BedState) -> list[str]:
     return lines
 
 
+class RecordingCloud(GhostBedCloud):
+    """A cloud that records each command, as the client can send one twice."""
+
+    recorder: Recorder
+
+    async def set_parameters(self, bed_id: str, fields: dict[str, str]) -> None:
+        """Send a command to a bed."""
+        self.recorder.log("cloud", f"sending {', '.join(fields)}")
+        await super().set_parameters(bed_id, fields)
+        self.recorder.log("cloud", "accepted")
+
+
 class Check:
     """Tries commands on a connected bed."""
 
@@ -173,7 +185,7 @@ class Check:
         except GhostBedError as err:
             self._recorder.log("check", f"FAILED: {what}: {type(err).__name__}")
             return False
-        self._recorder.log("send", "accepted by the cloud")
+        self._recorder.log("send", "done")
         return True
 
     def _steps(self, before: BedState) -> list[Step]:
@@ -322,7 +334,8 @@ async def _main(args: argparse.Namespace, recorder: Recorder) -> int:
     email = os.environ.get("GHOSTBED_EMAIL") or input("GhostBed email: ")
     password = os.environ.get("GHOSTBED_PASSWORD") or getpass("GhostBed password: ")
     async with aiohttp.ClientSession() as session:
-        cloud = GhostBedCloud(session)
+        cloud = RecordingCloud(session)
+        cloud.recorder = recorder
         await cloud.request_code(email.strip())
         code = await asyncio.to_thread(input, "Code from the email: ")
         await cloud.sign_in(email.strip(), password, code.strip())

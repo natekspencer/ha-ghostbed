@@ -72,6 +72,8 @@ class FakeBed:
             self.values[key] = int(value)
             if key != "quiet" and not key.endswith("Enable"):
                 self.values[f"{key[0]}Enable"] = 1
+        assert self._received
+        self._received(b'{"cmd": "setting"}')
         self._report()
 
     def _report(self) -> None:

@@ -104,8 +104,12 @@ cycles, the unit and self-tests have not, and use the fields that the app sends.
 
 A command that the cloud accepts may still not take effect. In the first of two
 runs, a new target had not shown after 15 seconds, and boost took about that long.
-In the second, every command showed within 4 seconds. The client does not notice
-this yet, so check the state if it matters.
+In the second, every command showed within 4 seconds.
+
+So the client waits five seconds for each command to be acknowledged, sends it
+again once if it is not, and then raises `GhostBedConnectionError`. The command
+could still arrive after that. Self-tests are never sent twice. Resending has only
+been tested with a fake bed.
 
 This is how the app uses Wi-Fi. It was worked out from version 1.0.1 of the app
 and tested with `scripts/cloud_probe.py` on 2026-12-23. The app has no command

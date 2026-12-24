@@ -31,6 +31,10 @@ _BROKER_TIMEOUT = 20
 # The bed reports about every two seconds, so these allow for a poor connection.
 _FIRST_REPORT_TIMEOUT = 20
 _REPORT_TIMEOUT = 60
+# A real bed's acknowledgements took up to 1.6 seconds.
+_ACKNOWLEDGE_TIMEOUT = 5
+# Starting these twice could do more than starting them once.
+_SEND_ONCE = {"selfTest"}
 
 
 class Subscription(Protocol):
@@ -155,10 +159,20 @@ def status_messages(payload: bytes) -> list[RawMessage]:
         return []
 
 
+def is_acknowledgement(payload: bytes) -> bool:
+    """Return whether a message says that a command arrived."""
+    try:
+        return bool(json.loads(payload)["cmd"] == "setting")
+    except KeyError, TypeError, ValueError:
+        return False
+
+
 class GhostBedCloudClient(BedClient):
     """A connection to one bed over Wi-Fi.
 
-    Commands and state are the same as over Bluetooth.
+    Commands and state are the same as over Bluetooth. The cloud can accept a
+    command that has no effect, so commands wait to be acknowledged. They are sent
+    again once if they are not, and then raise GhostBedConnectionError.
     """
 
     def __init__(
@@ -180,6 +194,8 @@ class GhostBedCloudClient(BedClient):
         self._attempt = 0
         self._first_report: asyncio.Future[None] | None = None
         self._watchdog: asyncio.TimerHandle | None = None
+        # Set to whether the command was acknowledged, or the connection lost.
+        self._acknowledged: asyncio.Future[bool] | None = None
 
     @property
     def connected(self) -> bool:
@@ -241,8 +257,7 @@ class GhostBedCloudClient(BedClient):
 
     async def _send_fields(self, fields: dict[str, str]) -> None:
         async with self._write_lock:
-            clock = to_fields(commands.sync_time(self._now()), now=self._now())
-            await self._set(clock | fields)
+            await self._set(fields)
 
     async def _write(self, *messages: RawMessage) -> None:
         _LOGGER.debug("Sending %s", ", ".join(describe(m) for m in messages))
@@ -250,12 +265,45 @@ class GhostBedCloudClient(BedClient):
             await self._set(fields)
 
     async def _set(self, fields: dict[str, str]) -> None:
+        for _ in range(1 if _SEND_ONCE & fields.keys() else 2):
+            if await self._set_once(fields):
+                return
+            _LOGGER.debug("Not acknowledged: %s", ", ".join(fields))
+        raise GhostBedConnectionError("The bed did not acknowledge the command")
+
+    async def _set_once(self, fields: dict[str, str]) -> bool:
+        """Send fields with the time, and return whether they were acknowledged.
+
+        Acknowledgements do not say what they are for, so a late one can be taken
+        for that of the next command.
+        """
         if not self.connected:
             raise GhostBedConnectionError("The bed is not connected")
-        await self._cloud.set_parameters(self._bed_id, fields)
+        now = self._now()
+        clock = to_fields(commands.sync_time(now), now=now)
+        # It can arrive before the cloud's reply, so listen before sending.
+        self._acknowledged = acknowledged = asyncio.get_running_loop().create_future()
+        try:
+            await self._cloud.set_parameters(self._bed_id, fields | clock)
+            async with asyncio.timeout(_ACKNOWLEDGE_TIMEOUT):
+                if await acknowledged:
+                    return True
+        except TimeoutError:
+            return False
+        finally:
+            self._acknowledged = None
+        raise GhostBedConnectionError("The connection was lost during a command")
+
+    def _finish_command(self, acknowledged: bool) -> None:
+        if self._acknowledged and not self._acknowledged.done():
+            self._acknowledged.set_result(acknowledged)
 
     def _on_message(self, attempt: int, payload: bytes) -> None:
-        if attempt != self._attempt or not (messages := status_messages(payload)):
+        if attempt != self._attempt:
+            return
+        if is_acknowledgement(payload):
+            self._finish_command(True)
+        if not (messages := status_messages(payload)):
             return
         if self._watchdog:
             self._watchdog.cancel()
@@ -280,6 +328,7 @@ class GhostBedCloudClient(BedClient):
             self._notify_listeners()
 
     def _stop_watching(self) -> bool:
+        self._finish_command(False)
         watchdog, self._watchdog = self._watchdog, None
         if watchdog:
             watchdog.cancel()
