@@ -362,6 +362,9 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
         return {}
 
     def _async_create_bed(self, info: BluetoothServiceInfoBleak) -> ConfigFlowResult:
+        # It could have been added over Wi-Fi since it was found.
+        if self._is_configured(info.address, info.name):
+            return self.async_abort(reason="already_configured")
         return self.async_create_entry(
             title=_title(info),
             data={CONF_ADDRESS: info.address, CONF_LOCAL_NAME: info.name},
