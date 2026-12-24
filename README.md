@@ -1,25 +1,82 @@
+<!-- BEGIN AUTO-GENERATED HEADER -->
+
+[![Release](https://img.shields.io/github/v/release/natekspencer/ha-ghostbed?style=for-the-badge)](https://github.com/natekspencer/ha-ghostbed/releases)
+[![Marketplace Badge](https://img.shields.io/badge/Marketplace-custom-41BDF5.svg?style=for-the-badge)](https://my.home-assistant.io/redirect/hacs_repository/?owner=natekspencer&repository=ha-ghostbed&category=integration)
+[![Buy Me A Coffee/Beer](https://img.shields.io/badge/Buy_Me_A_☕/🍺-F16061?style=for-the-badge&logo=ko-fi&logoColor=white&labelColor=grey)](https://ko-fi.com/natekspencer)
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor_💜-6f42c1?style=for-the-badge&logo=github&logoColor=white&labelColor=grey)](https://github.com/sponsors/natekspencer)
+[![GitHub Stars](https://img.shields.io/github/stars/natekspencer/ha-ghostbed?style=for-the-badge&logo=github&label=Star&color=yellow)](https://github.com/natekspencer/ha-ghostbed)
+
+![Downloads](https://img.shields.io/github/downloads/natekspencer/ha-ghostbed/total?style=flat-square)
+![Latest Downloads](https://img.shields.io/github/downloads/natekspencer/ha-ghostbed/latest/total?style=flat-square)
+
+<!-- END AUTO-GENERATED HEADER -->
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="custom_components/ghostbed/brand/dark_logo.png">
+  <img alt="GhostBed logo" src="custom_components/ghostbed/brand/logo.png">
+</picture>
+
 # GhostBed Climate Pro for Home Assistant
 
-A custom integration for the GhostBed Climate Pro. It connects over Bluetooth,
-so it needs no account or internet connection.
+Home Assistant integration for the GhostBed Climate Pro mattress cover. It
+connects over Bluetooth, so it needs no account or internet connection.
 
-> **Not yet tested on a real bed.** It was built from version 1.0 of the
-> official Android app and tested against a simulated bed.
+It has been tested on a two-zone Climate Pro with firmware 4.1.87.
 
 ## Requirements
 
 - Home Assistant 2026.10 or later.
-- A Bluetooth adapter or an ESPHome Bluetooth proxy in range of the bed. A proxy
-  needs active connections turned on.
+- A Bluetooth adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html)
+  in range of the bed. A proxy needs active connections turned on.
 
-## Setup
+<!-- BEGIN AUTO-GENERATED INSTALLATION -->
 
-1. Copy `custom_components/ghostbed` into the `custom_components` folder of your
-   Home Assistant configuration, and restart.
-2. Home Assistant should discover the bed. Otherwise, go to **Settings** >
-   **Devices & services** > **Add integration** and choose **GhostBed Climate Pro**.
+<!-- ha-marketplace:exclude-start -->
 
-## Entities
+## ⬇️ Installation
+
+### Marketplace (Recommended)
+
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=natekspencer&repository=ha-ghostbed&category=integration)
+
+1. Use the **My Home Assistant** badge above and confirm adding `natekspencer/ha-ghostbed` as a custom repository
+2. Search for `GhostBed Climate Pro` in **Settings** > **Marketplace** and select it
+3. Select **Install**
+4. Restart Home Assistant if prompted
+
+> ℹ️ Requires Home Assistant 2026.10 or later. On versions before 2026.11, set up [HACS](https://hacs.xyz/docs/use/) first. The badge then opens HACS instead: add `natekspencer/ha-ghostbed` as a custom repository in HACS if it isn't offered, then search for `GhostBed Climate Pro`, select **Download**, and restart Home Assistant.
+
+### Manual
+
+If you prefer manual installation:
+
+1. Download or clone this repository
+2. Copy the `custom_components/ghostbed` folder to your Home Assistant `custom_components` directory
+3. Restart Home Assistant
+
+> ⚠️ Manual installation will not provide automatic update notifications. Marketplace installation is recommended unless you have a specific need.
+
+<!-- ha-marketplace:exclude-end -->
+
+## ➕ Setup
+
+Home Assistant discovers the bed when it is in range of a Bluetooth adapter or
+proxy. Go to [Settings > Devices & services](https://my.home-assistant.io/redirect/integrations/)
+and select **Add** on the discovered **Climate Pro**.
+
+If it isn't discovered, you can set up the integration by clicking on the following badge:
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=ghostbed)
+
+Alternatively:
+
+1. Go to [Settings > Devices & services](https://my.home-assistant.io/redirect/integrations/)
+2. In the bottom-right corner, select **Add integration**
+3. Type `GhostBed Climate Pro` and select the **GhostBed Climate Pro** integration
+4. Follow the instructions to add the integration to your Home Assistant
+<!-- END AUTO-GENERATED INSTALLATION -->
+
+## 🧩 Entities
 
 Beds with two zones have these for each side:
 
@@ -47,7 +104,7 @@ The hygiene cycle makes the mattress hot for hours. Only start it when nobody is
 in bed, and keep that in mind before exposing it to a voice assistant or using
 it in an automation.
 
-## Good to know
+## 💡 Good to know
 
 - Home Assistant stays connected to the bed, which is one of the four Bluetooth
   connections the official app says the bed supports.
@@ -102,9 +159,9 @@ bed.drop_connection()
 Set `available`, `fail_writes` or `chunk_size` to try failures and split
 notifications, and read `received` to see what was sent.
 
-The simulator comes from the same reading of the app as the client, so passing
-against it does not show that a real bed will agree. Its module docstring lists
-which behavior is a guess.
+The simulator comes from the same reading of the app as the client, corrected
+where a real bed behaved differently. Its module docstring lists which behavior
+is still a guess.
 
 ## Trademarks
 
@@ -116,3 +173,21 @@ the product.
 
 The code is under the [MIT License](LICENSE). It does not cover the GhostBed
 logos in `custom_components/ghostbed/brand/`.
+
+<!-- BEGIN AUTO-GENERATED FOOTER -->
+
+## ❤️ Support Me
+
+I maintain this Home Assistant integration in my spare time. If you find it useful, consider supporting development:
+
+- 💜 [Sponsor me on GitHub](https://github.com/sponsors/natekspencer)
+- ☕ [Buy me a coffee / beer](https://ko-fi.com/natekspencer)
+- 💸 [PayPal (direct support)](https://www.paypal.com/paypalme/natekspencer)
+- ⭐ [Star this project](https://github.com/natekspencer/ha-ghostbed)
+- 📦 If you’d like to support in other ways, such as donating hardware for testing, feel free to [reach out to me](https://github.com/natekspencer)
+
+## 📈 Star History
+
+[![Star History Chart](https://api.star-history.com/chart?repos=natekspencer/ha-ghostbed&type=date&legend=top-left)](https://www.star-history.com/?repos=natekspencer%2Fha-ghostbed)
+
+<!-- END AUTO-GENERATED FOOTER -->

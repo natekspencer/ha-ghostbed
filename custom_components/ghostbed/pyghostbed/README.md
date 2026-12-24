@@ -7,8 +7,9 @@ It is part of the GhostBed integration for now, but does not depend on Home
 Assistant or the rest of the integration. To use it by itself, copy this folder
 somewhere and install `bleak`, `bleak-retry-connector` and `cryptography`.
 
-> **Not yet tested on a real bed.** Everything here was worked out from version
-> 1.0 of the official Android app.
+It was worked out from versions 1.0 and 1.0.1 of the official Android app, then
+tested on a two-zone bed with firmware 4.1.87. See
+[Seen on a real bed](#seen-on-a-real-bed) for what that showed.
 
 ## Usage
 
