@@ -76,6 +76,15 @@ Alternatively:
 4. Follow the instructions to add the integration to your Home Assistant
 <!-- END AUTO-GENERATED INSTALLATION -->
 
+## 📸 Screenshot
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/device-dark.png">
+    <img alt="The Climate Pro's device page in Home Assistant, with both sides' climate controls and timers, ambient temperature, breathing and heart rates for each side, water level, and settings for daily hygiene, climate response, schedules and sounds" src="docs/device-light.png" width="640">
+  </picture>
+</p>
+
 ## 🧩 Entities
 
 Beds with two zones have these for each side:
