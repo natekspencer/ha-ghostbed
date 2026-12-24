@@ -485,8 +485,10 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
             # The user turned this one off, even though the other does not work.
             client = self.client
             assert client
-            await client.wait_until_idle()  # Another one may be in use after this.
-            await client.disconnect()
+            await client.wait_until_idle()
+            # By now, another may be in use or the user may have changed it back.
+            if self.client is client and self.connection not in self.connections:
+                await client.disconnect()
 
     def _is_paused(self, connection: ConnectionType) -> bool:
         until = self._paused_until.get(connection)

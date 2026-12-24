@@ -246,8 +246,8 @@ monthly reports and the timeline are only in the app.
 3. To follow along, select **Enable debug logging** in the same menu. The log then says
    when the bed connects or changes to its other connection, why that failed, what
    changes on the bed, such as `left target temperature 66 → 68 °F`, and which night's
-   sleep report is shown. Home Assistant
-   offers the log for download when you turn it off again.
+   sleep report is shown. Home Assistant offers the log for download when you turn it
+   off again.
 
 Please add the diagnostics when you [report an issue](https://github.com/natekspencer/ha-ghostbed/issues).
 

@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Generator
+from contextlib import suppress
 from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
@@ -32,6 +33,7 @@ from custom_components.ghostbed.const import (
     CONF_CONNECTION,
     CONF_REFRESH_TOKEN,
     DOMAIN,
+    ConnectionPreference,
 )
 from custom_components.ghostbed.coordinator import GhostBedCoordinator
 from custom_components.ghostbed.repairs import async_create_fix_flow
@@ -273,6 +275,35 @@ async def test_preferred_found_while_old_is_busy(
     assert not disconnect.called
     assert _state(hass) == "bluetooth"
     assert not old.connected
+
+
+async def test_preference_changed_back(
+    hass: HomeAssistant, cloud: FakeCloud, both: MockConfigEntry
+) -> None:
+    """Changing the preference back in the meantime keeps the connection."""
+    await _set_up(hass, both)
+    client = both.runtime_data.client
+    waiting, finished = asyncio.Event(), asyncio.Event()
+
+    async def wait_until_idle() -> None:
+        waiting.set()
+        await finished.wait()
+
+    with (
+        patch.object(client, "wait_until_idle", wait_until_idle),
+        patch.object(client, "disconnect", wraps=client.disconnect) as disconnect,
+    ):
+        change = hass.async_create_task(
+            both.runtime_data.async_set_preference(ConnectionPreference.BLUETOOTH_ONLY)
+        )
+        await waiting.wait()
+        await both.runtime_data.async_set_preference(ConnectionPreference.WIFI_ONLY)
+        finished.set()
+        with suppress(HomeAssistantError):
+            await change
+        await _settle(hass)
+    assert not disconnect.called
+    assert _state(hass) == "wifi"
 
 
 async def test_preference_not_working(
