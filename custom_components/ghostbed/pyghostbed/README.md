@@ -172,8 +172,10 @@ read with `scripts/sleep_probe.py` on 2026-12-24:
 - The bed's topic also has `lz_sleep_…` messages, which the app does not use. The
   reports are probably made from them.
 
-Signing in did not sign the app out. Not known: how long an unused `refreshToken`
-lasts.
+Signing in did not sign the app out, but `ghost/login/logout` ended every sign-in on
+the account at once, so the client does not use it. Renewing one of those then failed
+with code 500, `Refresh token is invalid, expired, or already used`, and other calls
+with 401. Not known: how long an unused `refreshToken` lasts.
 
 ## Seen on a real bed
 

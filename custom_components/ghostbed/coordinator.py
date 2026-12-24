@@ -21,7 +21,7 @@ from homeassistant.components.bluetooth import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS, CONF_DEVICE_ID
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
@@ -72,6 +72,11 @@ _LOSSES_WITHIN = timedelta(days=1)
 _LONG_LOSS = timedelta(minutes=15)
 
 _PROBLEMS_KEPT = 20
+
+# How long somebody who changes the preference waits to hear that it does not work.
+_PREFERENCE_TIMEOUT = 15
+_NAMES = {ConnectionType.BLUETOOTH: "Bluetooth", ConnectionType.WIFI: "Wi-Fi"}
+_SIGNED_OUT = "Signed out of GhostBed"
 
 type GhostBedConfigEntry = ConfigEntry[GhostBedCoordinator]
 
@@ -220,17 +225,38 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         """Return the connection in use, or None if the bed is not connected."""
         return self._client_type if self.client and self.client.connected else None
 
-    @callback
-    def async_set_preference(self, preference: ConnectionPreference) -> None:
-        """Change which connections to use, and change to the best one."""
+    async def async_set_preference(self, preference: ConnectionPreference) -> None:
+        """Change which connections to use, and change to the best one.
+
+        This raises HomeAssistantError if that one soon turns out not to work. The
+        preference stays, and connecting is tried again as usual.
+        """
         self.hass.config_entries.async_update_entry(
             self.config_entry,
             options={**self.config_entry.options, CONF_CONNECTION: preference},
         )
         self._failures.clear()
         self._paused_until.clear()
+        self._last_problem.clear()
         self.async_update_listeners()
-        self._async_run(self._async_apply_preference(), "preference")
+        applying = self._async_run(self._async_apply_preference(), "preference")
+        await asyncio.wait({applying}, timeout=_PREFERENCE_TIMEOUT)
+        wanted = preference.order[0]
+        problem = self._last_problem.get(wanted)
+        if problem is None or self.connection is wanted:
+            return
+        if problem == _SIGNED_OUT:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="signed_out"
+            )
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="preference_not_working",
+            translation_placeholders={
+                "connection": _NAMES[wanted],
+                "error": problem,
+            },
+        )
 
     @callback
     def async_start(self) -> None:
@@ -356,6 +382,8 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         if isinstance(error, UpdateFailed):
             # The full text says how long ago the bed was seen, so it always differs.
             problem = "The bed is not in range"
+        elif isinstance(error, GhostBedAuthError):
+            problem = _SIGNED_OUT
         elif len(self.connections) > 1 and self._is_paused(connection):
             until = dt_util.as_local(self._paused_until[connection])
             then = f". The other connection goes first until {until:%H:%M:%S}"

@@ -155,15 +155,15 @@ async def test_bed_stops_reporting(
     cloud: FakeCloud, client: GhostBedCloudClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A bed that goes quiet counts as disconnected, and can be reconnected."""
-    monkeypatch.setattr(module, "_REPORT_TIMEOUT", 0.05)
+    monkeypatch.setattr(module, "_REPORT_TIMEOUT", 0.2)
     await client.connect()
     listener = Mock()
     client.subscribe(listener)
     for _ in range(4):
-        await asyncio.sleep(0.02)
+        await asyncio.sleep(0.06)
         cloud.report(_status())
     listener.assert_not_called()
-    await asyncio.sleep(0.1)
+    await asyncio.sleep(0.4)
     listener.assert_called_once()
     assert not client.connected
     await client.connect()

@@ -30,6 +30,9 @@ _OK = 200
 _UNAUTHORIZED = 401
 # What the official app takes as having to sign in again.
 _RENEWAL_REFUSED = {400, 401, 403}
+# A refresh token that has ended gets the same code as a problem with the server, 500,
+# with "Refresh token is invalid, expired, or already used".
+_TOKEN_ENDED = "refresh token is invalid"
 # Renew tokens this long before they expire.
 _EARLY = 60
 
@@ -284,8 +287,6 @@ class GhostBedCloud:
         if not isinstance(reply, dict) or not isinstance(reply.get("code"), int):
             raise GhostBedConnectionError(f"The cloud sent HTTP {status} and no reply")
         code: int = reply["code"]
-        if code >= 500:
-            raise GhostBedConnectionError(f"The cloud had a problem ({code})")
         # Hide anything private, in case the cloud repeats what it was sent.
         message = str(reply.get("message"))
         values = [
@@ -294,4 +295,10 @@ class GhostBedCloud:
         # Longest first, as one could contain another.
         for value in sorted(values, key=len, reverse=True):
             message = message.replace(value, "<hidden>")
+        if code >= 500:
+            if _TOKEN_ENDED in message.lower():
+                return _UNAUTHORIZED, message, None
+            raise GhostBedConnectionError(
+                f"The cloud had a problem: {message} ({code})"
+            )
         return code, message, reply.get("data")

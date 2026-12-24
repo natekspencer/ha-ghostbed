@@ -273,6 +273,9 @@
     "no_sleep_reports": {
       "message": "Could not get the sleep reports: {error}"
     },
+    "preference_not_working": {
+      "message": "Could not connect over {connection}: {error}. Your choice is saved, and Home Assistant keeps trying."
+    },
     "signed_out": {
       "message": "GhostBed signed Home Assistant out. Sign in again."
     }
