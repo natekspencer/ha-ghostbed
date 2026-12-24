@@ -4,7 +4,7 @@ import asyncio
 import json
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, TextIO, cast
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 
@@ -287,6 +287,20 @@ async def test_interrupted_twice(
     with pytest.raises(asyncio.CancelledError):
         await task
     assert "CHECK THE BED: it was ((80, False)" in capsys.readouterr().out
+
+
+async def test_server_messages_are_hidden(capsys: pytest.CaptureFixture[str]) -> None:
+    """What was sent is not shown if the server repeats it."""
+    email = "someone@example.com"
+    reply = {"code": 500, "message": f"{email} {SECRET} 654321 is wrong"}
+    response = Mock(status=200, json=AsyncMock(return_value=reply))
+    session = MagicMock()
+    session.post.return_value.__aenter__.return_value = response
+    api = cloud_probe.Api(session, Recorder(None), email)
+    with pytest.raises(CloudError) as err:
+        await api.sign_in(SECRET, "654321")
+    for text in (str(err.value), capsys.readouterr().out):
+        assert "<email> <hidden> <hidden> is wrong" in text
 
 
 def test_failed_recording_is_not_fatal(capsys: pytest.CaptureFixture[str]) -> None:

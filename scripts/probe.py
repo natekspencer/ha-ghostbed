@@ -323,7 +323,8 @@ async def _put_back(
     await asyncio.sleep(_SETTLE_SECONDS)
     for side in sides:
         power = before.side(side).power
-        if power is not None and get_state().side(side).power != power:
+        # Off is always sent, as the report of it turning on could be missing.
+        if power is False or get_state().side(side).power != power:
             print(f"\nTurning {side.name} {'on' if power else 'off'} again\n")
             left, right = (power, None) if side is Side.LEFT else (None, power)
             await _try_send(send, commands.set_power(left=left, right=right))
