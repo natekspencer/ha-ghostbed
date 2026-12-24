@@ -127,6 +127,8 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         self.address: str = entry.data[CONF_ADDRESS]
         single_zone = is_single_zone(entry.data[CONF_LOCAL_NAME])
         self.sides = (Side.LEFT,) if single_zone else tuple(Side)
+        self.device_id = ""
+        """The bed in the device registry, set before any entity is added."""
         self.client: BedClient | None = None
         """The client in use, which may have lost its connection."""
         self._client_type: ConnectionType | None = None

@@ -129,7 +129,9 @@ Wi-Fi**.
 
 ## 🧩 Entities
 
-Beds with two zones have these for each side:
+Beds with two zones have a device for each side, within that of the bed. Actions for
+the bed, or for the area it is in, include both sides. Each side has these, as does
+a bed with one zone:
 
 | Entity | Notes |
 | --- | --- |
@@ -140,7 +142,7 @@ Beds with two zones have these for each side:
 | Heart rate, breathing rate | Unknown when there is no reading |
 | Boost remaining | Disabled by default |
 
-And these for the whole bed:
+And these are for the whole bed:
 
 | Entity | Notes |
 | --- | --- |

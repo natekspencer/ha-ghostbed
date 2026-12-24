@@ -3,21 +3,9 @@
     "climate": {
       "climate": {
         "default": "mdi:bed"
-      },
-      "left_climate": {
-        "default": "mdi:bed"
-      },
-      "right_climate": {
-        "default": "mdi:bed"
       }
     },
     "number": {
-      "left_timer": {
-        "default": "mdi:timer-outline"
-      },
-      "right_timer": {
-        "default": "mdi:timer-outline"
-      },
       "timer": {
         "default": "mdi:timer-outline"
       }
@@ -28,12 +16,6 @@
       },
       "connection_preference": {
         "default": "mdi:transit-connection-variant"
-      },
-      "left_climate_response": {
-        "default": "mdi:speedometer"
-      },
-      "right_climate_response": {
-        "default": "mdi:speedometer"
       }
     },
     "sensor": {
@@ -55,24 +37,6 @@
       },
       "heart_rate": {
         "default": "mdi:heart-pulse"
-      },
-      "left_boost_remaining": {
-        "default": "mdi:rocket-launch"
-      },
-      "left_breathing_rate": {
-        "default": "mdi:lungs"
-      },
-      "left_heart_rate": {
-        "default": "mdi:heart-pulse"
-      },
-      "right_boost_remaining": {
-        "default": "mdi:rocket-launch"
-      },
-      "right_breathing_rate": {
-        "default": "mdi:lungs"
-      },
-      "right_heart_rate": {
-        "default": "mdi:heart-pulse"
       }
     },
     "switch": {
@@ -81,12 +45,6 @@
       },
       "hygiene_cycle": {
         "default": "mdi:heat-wave"
-      },
-      "left_schedule": {
-        "default": "mdi:calendar-clock"
-      },
-      "right_schedule": {
-        "default": "mdi:calendar-clock"
       },
       "schedule": {
         "default": "mdi:calendar-clock"
