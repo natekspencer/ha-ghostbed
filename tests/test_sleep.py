@@ -274,7 +274,7 @@ async def test_signed_out(
 ) -> None:
     """Being signed out asks the user to sign in again."""
     await _set_up(hass, account)
-    cloud.valid.clear()
+    cloud.sign_out()
     await _wait(hass, freezer, hours=2)
     [flow] = hass.config_entries.flow.async_progress()
     assert flow["context"]["source"] == SOURCE_REAUTH
