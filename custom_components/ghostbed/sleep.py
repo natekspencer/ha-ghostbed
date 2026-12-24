@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import dataclass, replace
-from datetime import time, timedelta
+from datetime import date, time, timedelta
 from typing import TYPE_CHECKING, override
 
 from homeassistant.const import CONF_DEVICE_ID
@@ -103,12 +103,22 @@ class GhostBedSleepCoordinator(DataUpdateCoordinator[SleepData]):
             night = now.date() - timedelta(days=days)
             report = await self._cloud.sleep_report(bed_id, side, night)
             if report is None or report.window_end is None:
+                self._log(side, night, "there is no report")
                 continue
             since_end = now.replace(tzinfo=None) - report.window_end
             if since_end < timedelta():
-                continue  # It is still going on, or yet to start.
+                # It is still going on, or yet to start.
+                self._log(side, night, f"its window ends at {report.window_end:%H:%M}")
+                continue
             if report.time_asleep:
+                self._log(side, night, "this report is shown")
                 return report
             if since_end >= _TIME_TO_REPORT:
+                self._log(side, night, "nobody slept, so nothing is shown")
                 return None
+            self._log(side, night, "there is no sleep yet, so the night before counts")
         return None
+
+    def _log(self, side: Side, night: date, text: str) -> None:
+        """Log what was found about a night, without how anybody slept."""
+        _LOGGER.debug("%s, %s side, %s: %s", self.name, side.name.lower(), night, text)

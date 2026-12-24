@@ -153,6 +153,22 @@ async def test_sensors(
         assert _state(hass, f"sensor.bed_right_side_{name}") == STATE_UNKNOWN
 
 
+async def test_log(
+    hass: HomeAssistant,
+    cloud: FakeCloud,
+    account: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The log says which report is shown, without how anybody slept."""
+    caplog.set_level("DEBUG", "custom_components.ghostbed.sleep")
+    cloud.reports[1, WEDNESDAY[0]] = _report(*WEDNESDAY)
+    cloud.reports[2, WEDNESDAY[0]] = _empty(*WEDNESDAY)
+    await _set_up(hass, account)
+    assert "left side, 2027-01-07: there is no report" in caplog.text
+    assert "left side, 2027-01-06: this report is shown" in caplog.text
+    assert "right side, 2027-01-06: there is no sleep yet" in caplog.text
+
+
 async def test_time_asleep_precision(
     hass: HomeAssistant,
     cloud: FakeCloud,
