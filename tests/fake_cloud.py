@@ -133,6 +133,7 @@ class FakeCloud:
         lost: Callable[[], None],
     ) -> FakeCloud:
         """Subscribe to the bed."""
+        assert topic in {f"device/ghost/{bed['devId']}" for bed in self.beds}
         self.topics.append(topic)
         self._received, self._lost = received, lost
         self.open += 1

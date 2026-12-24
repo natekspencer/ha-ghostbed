@@ -83,6 +83,19 @@ async def test_already_configured(
     assert result["reason"] == "no_devices_found"
 
 
+async def test_added_meanwhile(hass: HomeAssistant, bed: SimulatedBed) -> None:
+    """A bed is not added again if it was over Wi-Fi, with another address."""
+    advertise(hass, bed)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    MockConfigEntry(
+        domain=DOMAIN, unique_id="other", data={CONF_LOCAL_NAME: bed.device.name}
+    ).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
 async def test_user(hass: HomeAssistant, bed: SimulatedBed) -> None:
     """A bed can be picked, including one whose name is not discovered."""
     bed.device = BLEDevice(bed.device.address, "GB-1234", None)

@@ -50,7 +50,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> 
 
 async def async_unload_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        # Home Assistant also does this, but only waits a while for it. If the account's
+        # token is being renewed, the next setup needs the new one.
+        await entry.runtime_data.async_shutdown()
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> None:
