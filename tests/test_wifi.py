@@ -1,7 +1,6 @@
 """Test setting up and using a bed over Wi-Fi."""
 
 import asyncio
-from collections.abc import Generator
 from typing import Any
 from unittest.mock import patch
 
@@ -29,11 +28,11 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.ghostbed.const import (
+    CONF_CONNECTION,
     CONF_LOCAL_NAME,
     CONF_REFRESH_TOKEN,
     DOMAIN,
 )
-from custom_components.ghostbed.pyghostbed.cloud import GhostBedCloud
 from tests.common import (
     ClientSessionGenerator,
     MockConfigEntry,
@@ -46,25 +45,6 @@ from .fake_cloud import BED, CODE, EMAIL, PASSWORD, FakeCloud
 ADDRESS = "00:00:5E:00:53:01"
 CLIMATE = "climate.bed_left_side"
 LOGIN = {CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD}
-
-
-@pytest.fixture
-def cloud(
-    enable_custom_integrations: None, enable_bluetooth: None
-) -> Generator[FakeCloud]:
-    """Return a fake cloud, which every account uses."""
-    cloud = FakeCloud()
-
-    async def post(_: GhostBedCloud, *args: Any) -> tuple[int, str, Any]:
-        return await cloud.post(*args)
-
-    module = "custom_components.ghostbed.pyghostbed"
-    with (
-        patch(f"{module}.cloud.GhostBedCloud._post", post),
-        patch(f"{module}.cloud_client.paho_subscriber", lambda: cloud.subscribe),
-        patch(f"{module}.cloud_client._FIRST_REPORT_TIMEOUT", 0.05),
-    ):
-        yield cloud
 
 
 @pytest.fixture
@@ -409,12 +389,12 @@ async def test_offline(
 
 
 async def _reauth(
-    hass: HomeAssistant, entry: MockConfigEntry, code: str = CODE
+    hass: HomeAssistant, entry: MockConfigEntry, code: str = CODE, email: str = EMAIL
 ) -> ConfigFlowResult:
     [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert flow["context"]["source"] == SOURCE_REAUTH
     assert flow["step_id"] == "reauth_confirm"
-    result = await _next(hass, flow, {CONF_PASSWORD: PASSWORD})
+    result = await _next(hass, flow, {CONF_EMAIL: email, CONF_PASSWORD: PASSWORD})
     assert result["step_id"] == "code"
     return await _next(hass, result, {CONF_CODE: code})
 
@@ -423,7 +403,11 @@ async def test_signed_out(
     hass: HomeAssistant, cloud: FakeCloud, entry: MockConfigEntry
 ) -> None:
     """Signing in again fixes a token that no longer works."""
-    cloud.valid.clear()
+    cloud.sign_out()
+    # Without Bluetooth to fall back to, there is no point in trying again.
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_CONNECTION: "wifi_only"}
+    )
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.SETUP_ERROR
@@ -438,12 +422,30 @@ async def test_signed_out(
     assert {entry.data[CONF_REFRESH_TOKEN]} == cloud.valid
 
 
+async def test_signed_out_new_email(
+    hass: HomeAssistant, cloud: FakeCloud, entry: MockConfigEntry
+) -> None:
+    """The email address is filled in, and can be changed if the account's was."""
+    cloud.sign_out()
+    cloud.email = "rested@example.com"
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    form = await hass.config_entries.flow.async_configure(flow["flow_id"])
+    assert form["data_schema"] is not None
+    assert form["data_schema"]({CONF_PASSWORD: PASSWORD})[CONF_EMAIL] == EMAIL
+
+    result = await _reauth(hass, entry, email=cloud.email)
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_EMAIL] == "rested@example.com"
+    assert {entry.data[CONF_REFRESH_TOKEN]} == cloud.valid
+
+
 async def test_signed_out_during_command(
     hass: HomeAssistant, cloud: FakeCloud, setup: MockConfigEntry
 ) -> None:
     """A command that finds the account signed out asks to sign in again."""
-    cloud.valid.clear()
-    cloud._issued += 1  # The current token stops working too.
+    cloud.sign_out()
     with pytest.raises(HomeAssistantError, match="Sign in again"):
         await hass.services.async_call(
             "climate", "turn_on", {"entity_id": CLIMATE}, blocking=True
@@ -458,7 +460,7 @@ async def test_wrong_account(
 ) -> None:
     """Signing in to an account without the bed changes nothing."""
     old = entry.data[CONF_REFRESH_TOKEN]
-    cloud.valid.clear()
+    cloud.sign_out()
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     cloud.beds = [{"devId": "device000002"}]

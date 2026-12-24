@@ -155,8 +155,10 @@ The status also has the bed's own readings, which suggest what two messages mean
 The first two bytes of `EA` look like each side's fan speed in percent, and bytes
 6 and 7 of `E9` like a fan's speed in RPM.
 
-Signing in did not sign the app out. Not known: how long an unused `refreshToken`
-lasts.
+Signing in did not sign the app out, but `ghost/login/logout` ended every sign-in on
+the account at once, so the client does not use it. Renewing one of those then failed
+with code 500, `Refresh token is invalid, expired, or already used`, and other calls
+with 401. Not known: how long an unused `refreshToken` lasts.
 
 ## Seen on a real bed
 

@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
+from .const import ConnectionType
 from .coordinator import GhostBedConfigEntry
 from .entity import GhostBedEntity, GhostBedSideEntity
 from .pyghostbed import BedState, ErrorCode, SideState, TemperatureUnit
@@ -81,6 +82,14 @@ BED_SENSORS = (
         ),
     ),
 )
+_DISCONNECTED = "disconnected"
+_CONNECTION = SensorEntityDescription(
+    key="connection_type",
+    translation_key="connection_type",
+    device_class=SensorDeviceClass.ENUM,
+    entity_category=EntityCategory.DIAGNOSTIC,
+    options=[*ConnectionType, _DISCONNECTED],
+)
 
 
 async def async_setup_entry(
@@ -90,6 +99,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the sensors."""
     coordinator = entry.runtime_data
+    async_add_entities((GhostBedConnectionSensor(coordinator, _CONNECTION),))
     async_add_entities(
         GhostBedSensor(coordinator, description) for description in BED_SENSORS
     )
@@ -132,3 +142,19 @@ class GhostBedSensor(GhostBedEntity, SensorEntity):
     def native_value(self) -> StateType:
         """Return the value."""
         return self.entity_description.value_fn(self._bed)
+
+
+class GhostBedConnectionSensor(GhostBedEntity, SensorEntity):
+    """The connection in use."""
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return True, as being disconnected is a value."""
+        return True
+
+    @property
+    @override
+    def native_value(self) -> str:
+        """Return the connection."""
+        return self.coordinator.connection or _DISCONNECTED

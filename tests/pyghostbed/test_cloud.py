@@ -233,6 +233,13 @@ async def test_renewal_survives_cancelling(session: FakeSession) -> None:
         ({"code": 401, "message": "no"}, GhostBedAuthError),
         ({"code": 400, "message": "no"}, GhostBedAuthError),
         (401, GhostBedAuthError),
+        (
+            {
+                "code": 500,
+                "message": "Refresh token is invalid, expired, or already used",
+            },
+            GhostBedAuthError,
+        ),
         ({"code": 500, "message": "no"}, GhostBedConnectionError),
         (502, GhostBedConnectionError),
         (aiohttp.ClientConnectionError(), GhostBedConnectionError),

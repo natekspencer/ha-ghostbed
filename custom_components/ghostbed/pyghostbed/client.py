@@ -13,7 +13,7 @@ from bleak.exc import BleakError
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
 from . import commands
-from .base import BedClient, describe, local_now
+from .base import BedClient, local_now, log_raw
 from .const import NOTIFY_UUID, WRITE_UUID
 from .exceptions import GhostBedConnectionError
 from .frame import FrameDecoder, RawMessage, encode_frame
@@ -151,7 +151,7 @@ class GhostBedClient(BedClient):
     async def _write(self, *messages: RawMessage) -> None:
         """Write a frame. The caller must hold the write lock."""
         frame = encode_frame(*messages)
-        _LOGGER.debug("Sending %s", ", ".join(describe(m) for m in messages))
+        log_raw("Sending", *messages)
         connection = self._connection
         if connection is None or not connection.is_connected:
             raise GhostBedConnectionError("The bed is not connected")

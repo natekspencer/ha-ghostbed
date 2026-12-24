@@ -22,6 +22,9 @@ _OK = 200
 _UNAUTHORIZED = 401
 # What the official app takes as having to sign in again.
 _RENEWAL_REFUSED = {400, 401, 403}
+# A refresh token that has ended gets the same code as a problem with the server, 500,
+# with "Refresh token is invalid, expired, or already used".
+_TOKEN_ENDED = "refresh token is invalid"
 # Renew tokens this long before they expire.
 _EARLY = 60
 
@@ -111,6 +114,7 @@ class GhostBedCloud:
         if 400 <= reply_code < 500:
             raise GhostBedAuthError(f"The sign-in was refused: {message}")
         self._store(self._check(reply_code, message, data))
+        _LOGGER.debug("Signed in")
 
     async def beds(self) -> list[CloudBed]:
         """Return the account's beds."""
@@ -180,7 +184,9 @@ class GhostBedCloud:
         )
         if code in _RENEWAL_REFUSED:
             raise GhostBedAuthError(f"The sign-in was not renewed: {message}")
-        return self._store(self._check(code, message, data))
+        token = self._store(self._check(code, message, data))
+        _LOGGER.debug("Renewed the sign-in")
+        return token
 
     def _store(self, data: Any) -> str:
         try:
@@ -236,8 +242,6 @@ class GhostBedCloud:
         if not isinstance(reply, dict) or not isinstance(reply.get("code"), int):
             raise GhostBedConnectionError(f"The cloud sent HTTP {status} and no reply")
         code: int = reply["code"]
-        if code >= 500:
-            raise GhostBedConnectionError(f"The cloud had a problem ({code})")
         # Hide anything private, in case the cloud repeats what it was sent.
         message = str(reply.get("message"))
         values = [
@@ -246,4 +250,10 @@ class GhostBedCloud:
         # Longest first, as one could contain another.
         for value in sorted(values, key=len, reverse=True):
             message = message.replace(value, "<hidden>")
+        if code >= 500:
+            if _TOKEN_ENDED in message.lower():
+                return _UNAUTHORIZED, message, None
+            raise GhostBedConnectionError(
+                f"The cloud had a problem: {message} ({code})"
+            )
         return code, message, reply.get("data")

@@ -26,6 +26,9 @@
       "climate_response": {
         "default": "mdi:speedometer"
       },
+      "connection_preference": {
+        "default": "mdi:transit-connection-variant"
+      },
       "left_climate_response": {
         "default": "mdi:speedometer"
       },
@@ -39,6 +42,13 @@
       },
       "breathing_rate": {
         "default": "mdi:lungs"
+      },
+      "connection_type": {
+        "default": "mdi:lan-disconnect",
+        "state": {
+          "bluetooth": "mdi:bluetooth",
+          "wifi": "mdi:wifi"
+        }
       },
       "error": {
         "default": "mdi:alert-circle-outline"

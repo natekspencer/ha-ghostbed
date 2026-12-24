@@ -85,7 +85,8 @@ Alternatively:
 When you add the integration yourself, it asks how to connect:
 
 - **Bluetooth** is recommended if the bed is in range. It is faster and keeps
-  working without the internet.
+  working without the internet. After connecting, you can also sign in to your
+  GhostBed account to add Wi-Fi as a backup, or continue without it.
 - **Wi-Fi** works from anywhere, but only while GhostBed's servers do. Sign in with
   your GhostBed account, then enter the code that GhostBed emails you.
 
@@ -93,15 +94,52 @@ The password is not saved. Home Assistant keeps the email address and a token th
 stays signed in, and asks you to sign in again if GhostBed ends that. Diagnostics
 include neither.
 
-A bed can only be set up one way at a time. To switch, delete it from the
-integration and add it again.
+#### Using both
 
-## 📸 Screenshot
+A bed can use both, so that one takes over when the other fails:
+
+- **Set up over Bluetooth:** sign in when the setup offers it. To do it later, open the
+  three-dot menu of the bed's entry on the integration page and select
+  **Reconfigure**. If Bluetooth keeps failing, Home Assistant also suggests this under
+  **Settings** > **Repairs**.
+- **Set up over Wi-Fi:** there is nothing to do. Home Assistant uses Bluetooth when
+  the bed comes into range. This needs the bed's Bluetooth address, which GhostBed
+  normally has. If yours stays on Wi-Fi, remove the bed and set it up over Bluetooth.
+
+Bluetooth is preferred unless you change **Connection preference**, on the bed's
+device page or in the options of its entry:
+
+| Preference | What it does |
+| --- | --- |
+| Prefer Bluetooth | Uses Wi-Fi only while Bluetooth does not work |
+| Prefer Wi-Fi | Uses Bluetooth only while Wi-Fi does not work |
+| Bluetooth only | Never controls the bed over Wi-Fi, but still checks your account every night |
+| Wi-Fi only | Never connects over Bluetooth |
+
+After a connection fails, Home Assistant leaves it for 5 minutes before trying to
+return to it, and for longer if it keeps failing. **Connection type** shows which one
+is in use. To forget your account, select **Reconfigure** and then **Remove the
+account**. GhostBed can only end all sign-ins of an account at once, so Home Assistant
+does not do that then.
+
+## 📸 Screenshots
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/device-dark.png">
-    <img alt="The Climate Pro's device page in Home Assistant, with both sides' climate controls and timers, ambient temperature, breathing and heart rates for each side, water level, and settings for daily hygiene, climate response, schedules and sounds" src="docs/device-light.png" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bed-controls-dark.png">
+    <img alt="Climate controls and timers for each side" src="docs/bed-controls-light.png" width="400" align="top">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bed-sensors-dark.png">
+    <img alt="Sensors: ambient temperature, each side's breathing and heart rates, and water level" src="docs/bed-sensors-light.png" width="400" align="top">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bed-configuration-dark.png">
+    <img alt="Settings: connection preference, daily hygiene and its start time, sounds, and each side's climate response and schedule" src="docs/bed-configuration-light.png" width="400" align="top">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bed-diagnostic-dark.png">
+    <img alt="Diagnostics: connection type and error" src="docs/bed-diagnostic-light.png" width="400" align="top">
   </picture>
 </p>
 
@@ -128,6 +166,8 @@ And these for the whole bed:
 | Sounds | |
 | Daily hygiene, daily hygiene start | The one-hour daily cycle |
 | Hygiene cycle | The four-hour cycle. Disabled by default |
+| Connection type | Bluetooth, Wi-Fi or disconnected |
+| Connection preference | Only for beds that can use both. See [above](#using-both) |
 
 The hygiene cycle makes the mattress hot for hours. Only start it when nobody is
 in bed, and keep that in mind before exposing it to a voice assistant or using
@@ -143,6 +183,29 @@ it in an automation.
 - The bed's clock is set from Home Assistant's time zone.
 - Schedule times and temperatures, the temperature unit, the self-test and sleep
   reports are only in the official app.
+
+### If something is wrong
+
+1. Look at **Connection type** on the bed's page, which says how the bed is connected.
+2. Open the three-dot menu of the bed's entry on the integration page and select
+   **Download diagnostics**. Under `recent_problems` it says when and why a
+   connection failed. It has no heart or breathing rates, and nothing that
+   identifies you or the bed.
+3. To follow along, select **Enable debug logging** in the same menu. The log then says
+   when the bed connects or changes to its other connection, why that failed, and what
+   changes on the bed, such as `left target temperature 66 → 68 °F`. Home Assistant
+   offers the log for download when you turn it off again.
+
+Please add the diagnostics when you [report an issue](https://github.com/natekspencer/ha-ghostbed/issues).
+
+For development, the messages themselves have a logger of their own, as the bed repeats
+them every 1.5 seconds. They include heart and breathing rates:
+
+```yaml
+logger:
+  logs:
+    pyghostbed.raw: debug
+```
 
 ## Development
 
