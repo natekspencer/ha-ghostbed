@@ -132,6 +132,7 @@ HTTP status. The token goes in `Authorization` as it is, without `Bearer`.
 | `ghost/login/refresh` | `refreshToken`, without `Authorization` | The same, all new |
 | `ghost/deviceBinding/getBinding` | None | The account's beds, with their `devId` |
 | `ghost/mqtt/credentials` | None | A broker login |
+| `ghost/macReport/getMacReport` | `macId`, `type`, `reportTime`, `lang` | A night's sleep report |
 | `ghost/ghostBedParameters/setParameters` | `devId`, `deviceTime` and the fields to set | Nothing |
 
 - Signing in without a code failed with code 400, `Invalid parameters`, both
@@ -154,6 +155,19 @@ HTTP status. The token goes in `Authorization` as it is, without `Bearer`.
 The status also has the bed's own readings, which suggest what two messages mean.
 The first two bytes of `EA` look like each side's fan speed in percent, and bytes
 6 and 7 of `E9` like a fan's speed in RPM.
+
+The cloud also makes sleep reports, which are not available over Bluetooth. They were
+read with `scripts/sleep_probe.py` on 2026-12-24:
+
+- `macId` is the `devId`. `type` is 1 for the left side and 2 for the right.
+- `reportTime` is the date of the evening, such as `2027-01-05`. The report covers
+  the user's sleep window, which it has as `2027-01-05 22:00~2027-01-06 07:00`.
+- Durations are text such as `7h 30m`, stages are percentages, and times are local.
+  If nobody slept, the values are zero.
+- `getMacWeekReport`, with `beginTime` and `endTime`, and `getMacMoonReport`, with
+  `moonTime`, have averages. `ghost/sleepWindow/getSleepWindow` has the window.
+- The bed's topic also has `lz_sleep_…` messages, which the app does not use. The
+  reports are probably made from them.
 
 Signing in did not sign the app out. Not known: how long an unused `refreshToken`
 lasts.

@@ -19,6 +19,15 @@
       }
     },
     "sensor": {
+      "average_breathing_rate": {
+        "default": "mdi:lungs"
+      },
+      "average_heart_rate": {
+        "default": "mdi:heart-pulse"
+      },
+      "bedtime": {
+        "default": "mdi:bed-clock"
+      },
       "boost_remaining": {
         "default": "mdi:rocket-launch"
       },
@@ -32,11 +41,47 @@
           "wifi": "mdi:wifi"
         }
       },
+      "deep_sleep": {
+        "default": "mdi:power-sleep"
+      },
       "error": {
         "default": "mdi:alert-circle-outline"
       },
       "heart_rate": {
         "default": "mdi:heart-pulse"
+      },
+      "light_sleep": {
+        "default": "mdi:weather-night"
+      },
+      "rem_sleep": {
+        "default": "mdi:eye-closed"
+      },
+      "sleep_age": {
+        "default": "mdi:account-clock"
+      },
+      "sleep_efficiency": {
+        "default": "mdi:percent"
+      },
+      "sleep_score": {
+        "default": "mdi:sleep"
+      },
+      "time_asleep": {
+        "default": "mdi:sleep"
+      },
+      "time_awake": {
+        "default": "mdi:eye-outline"
+      },
+      "time_in_bed": {
+        "default": "mdi:bed"
+      },
+      "time_to_fall_asleep": {
+        "default": "mdi:timer-sand"
+      },
+      "wake_time": {
+        "default": "mdi:weather-sunset-up"
+      },
+      "wake_ups": {
+        "default": "mdi:alarm-light-outline"
       }
     },
     "switch": {

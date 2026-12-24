@@ -142,6 +142,9 @@ a bed with one zone:
 | Heart rate, breathing rate | Unknown when there is no reading |
 | Boost remaining | Disabled by default |
 
+With a GhostBed account, each side also has last night's sleep report, as in the
+official app. See [below](#sleep-reports).
+
 And these are for the whole bed:
 
 | Entity | Notes |
@@ -159,6 +162,26 @@ The hygiene cycle makes the mattress hot for hours. Only start it when nobody is
 in bed, and keep that in mind before exposing it to a voice assistant or using
 it in an automation.
 
+### Sleep reports
+
+GhostBed's servers make these from what the bed sends them over Wi-Fi, so the bed has
+to be online and the entry needs your GhostBed account. The bed itself can still be
+controlled over Bluetooth, also with **Bluetooth only**. If you set it up over
+Bluetooth, [add the account](#using-both).
+
+| Entity | Notes |
+| --- | --- |
+| Sleep score, sleep age, sleep efficiency | |
+| Time asleep, time in bed, time awake, time to fall asleep | |
+| Deep, light and REM sleep | Percentage of the night |
+| Wake-ups | |
+| Average heart rate, average breathing rate | |
+| Bedtime, wake time | |
+
+They change when the **Sleep window** that is set in the app ends, and are checked
+every half hour. They are unknown from noon if nobody slept on that side. The weekly
+and monthly reports and the timeline are only in the app.
+
 ## 💡 Good to know
 
 - Over Bluetooth, Home Assistant stays connected to the bed, which is one of the
@@ -167,8 +190,8 @@ it in an automation.
   up to 20 seconds. Home Assistant then waits for it and sends the command once
   more, so it can take up to a minute to report that a command failed.
 - The bed's clock is set from Home Assistant's time zone.
-- Schedule times and temperatures, the temperature unit, the self-test and sleep
-  reports are only in the official app.
+- Schedule times and temperatures, the temperature unit, and the self-test are
+  only in the official app.
 
 ## Development
 

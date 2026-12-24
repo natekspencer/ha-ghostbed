@@ -139,6 +139,15 @@
       "ambient_temperature": {
         "name": "Ambient temperature"
       },
+      "average_breathing_rate": {
+        "name": "Average breathing rate"
+      },
+      "average_heart_rate": {
+        "name": "Average heart rate"
+      },
+      "bedtime": {
+        "name": "Bedtime"
+      },
       "boost_remaining": {
         "name": "Boost remaining"
       },
@@ -152,6 +161,9 @@
           "wifi": "Wi-Fi",
           "disconnected": "Disconnected"
         }
+      },
+      "deep_sleep": {
+        "name": "Deep sleep"
       },
       "error": {
         "name": "Error",
@@ -167,6 +179,39 @@
       },
       "heart_rate": {
         "name": "Heart rate"
+      },
+      "light_sleep": {
+        "name": "Light sleep"
+      },
+      "rem_sleep": {
+        "name": "REM sleep"
+      },
+      "sleep_age": {
+        "name": "Sleep age"
+      },
+      "sleep_efficiency": {
+        "name": "Sleep efficiency"
+      },
+      "sleep_score": {
+        "name": "Sleep score"
+      },
+      "time_asleep": {
+        "name": "Time asleep"
+      },
+      "time_awake": {
+        "name": "Time awake"
+      },
+      "time_in_bed": {
+        "name": "Time in bed"
+      },
+      "time_to_fall_asleep": {
+        "name": "Time to fall asleep"
+      },
+      "wake_time": {
+        "name": "Wake time"
+      },
+      "wake_ups": {
+        "name": "Wake-ups"
       }
     },
     "switch": {
@@ -198,6 +243,9 @@
     },
     "device_not_found": {
       "message": "Could not find the bed: {reason}"
+    },
+    "no_sleep_reports": {
+      "message": "Could not get the sleep reports: {error}"
     },
     "signed_out": {
       "message": "GhostBed signed Home Assistant out. Sign in again."

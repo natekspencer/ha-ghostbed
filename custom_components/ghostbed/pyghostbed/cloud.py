@@ -5,12 +5,15 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Self
 from urllib.parse import urlsplit
 
 import aiohttp
 
+from .const import Side
 from .exceptions import GhostBedAuthError, GhostBedConnectionError, GhostBedError
+from .sleep import SleepReport
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -140,6 +143,26 @@ class GhostBedCloud:
         """
         await self._call(
             "ghost/ghostBedParameters/setParameters", {"devId": bed_id, **fields}
+        )
+
+    async def sleep_report(
+        self, bed_id: str, side: Side, night: date
+    ) -> SleepReport | None:
+        """Return a side's report for the night that starts on a date.
+
+        This is None if nobody slept there. The report can change until the night
+        has ended.
+        """
+        return SleepReport.from_reply(
+            await self._call(
+                "ghost/macReport/getMacReport",
+                {
+                    "macId": bed_id,
+                    "type": 1 if side is Side.LEFT else 2,
+                    "reportTime": night.isoformat(),
+                    "lang": "en",
+                },
+            )
         )
 
     async def _call(self, path: str, body: dict[str, Any] | None = None) -> Any:

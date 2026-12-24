@@ -40,6 +40,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> 
     # Not async_listen_once, whose removal on unload fails once it has fired.
     entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _stop))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if coordinator.sleep:
+        # Not waited for, as the bed works without it.
+        entry.async_create_background_task(
+            hass, coordinator.sleep.async_refresh(), f"{entry.title} sleep"
+        )
     return True
 
 

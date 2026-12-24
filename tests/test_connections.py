@@ -31,6 +31,7 @@ from custom_components.ghostbed.const import (
     CONF_REFRESH_TOKEN,
     DOMAIN,
 )
+from custom_components.ghostbed.coordinator import GhostBedCoordinator
 from custom_components.ghostbed.repairs import async_create_fix_flow
 from tests.common import MockConfigEntry, async_fire_time_changed
 from tests.pyghostbed.simulator import SimulatedBed
@@ -246,6 +247,12 @@ async def test_only_bluetooth_has_no_choice(
     assert _state(hass) == "bluetooth"
 
 
+def _expire_token(coordinator: GhostBedCoordinator) -> None:
+    """Forget the token that getting the sleep reports has just renewed."""
+    assert coordinator._cloud
+    coordinator._cloud._token = None
+
+
 async def test_signed_out_backup(
     hass: HomeAssistant,
     bed: SimulatedBed,
@@ -257,6 +264,7 @@ async def test_signed_out_backup(
     await _set_up(hass, both)
     cloud.valid.clear()
     coordinator = both.runtime_data
+    _expire_token(coordinator)
     await coordinator._async_nightly(coordinator._connected_at)
     await hass.async_block_till_done()
     [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
@@ -272,6 +280,7 @@ async def test_nightly_renewal(
     await _set_up(hass, both)
     old = both.data[CONF_REFRESH_TOKEN]
     coordinator = both.runtime_data
+    _expire_token(coordinator)
     await coordinator._async_nightly(coordinator._connected_at)
     assert both.data[CONF_REFRESH_TOKEN] != old
     assert {both.data[CONF_REFRESH_TOKEN]} == cloud.valid
