@@ -14,7 +14,9 @@ from .messages import parse_message
 from .schedule import Schedule
 from .state import BedState
 
-_LOGGER = logging.getLogger(__name__)
+# Every message, as it was sent. The bed repeats all of them every 1.5 seconds, so this
+# is not below the integration's logger, and has to be turned on by itself.
+_RAW_LOGGER = logging.getLogger("pyghostbed.raw")
 
 # The bed's MQTT server and login. Logs are often shared, so it is left out.
 _PRIVATE_CODES = frozenset({0x50})
@@ -25,6 +27,12 @@ def describe(message: RawMessage) -> str:
     if message.code in _PRIVATE_CODES:
         return f"{message.code:02X} ({len(message.payload)} bytes not shown)"
     return f"{message.code:02X} {message.payload.hex(' ')}".rstrip()
+
+
+def log_raw(action: str, *messages: RawMessage) -> None:
+    """Log messages for developers."""
+    if _RAW_LOGGER.isEnabledFor(logging.DEBUG):
+        _RAW_LOGGER.debug("%s %s", action, ", ".join(describe(m) for m in messages))
 
 
 def local_now() -> datetime:
@@ -168,9 +176,9 @@ class BedClient(ABC):
         for raw in messages:
             message = parse_message(raw)
             if message is None:
-                _LOGGER.debug("Ignored %s", describe(raw))
+                log_raw("Ignored", raw)
                 continue
-            _LOGGER.debug("Received %s", describe(raw))
+            log_raw("Received", raw)
             state = state.apply(message)
         if state != self._state:
             self._state = state

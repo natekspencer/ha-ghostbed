@@ -16,7 +16,7 @@ import paho.mqtt.client as mqtt
 from paho.mqtt.enums import CallbackAPIVersion
 
 from . import commands
-from .base import BedClient, describe, local_now
+from .base import BedClient, local_now, log_raw
 from .cloud import BROKER_PORT, BrokerLogin, GhostBedCloud
 from .cloud_commands import to_fields
 from .const import ClimateResponse, Side
@@ -112,6 +112,8 @@ def paho_subscriber(context: ssl.SSLContext | None = None) -> Subscriber:
         def on_disconnect(
             _: mqtt.Client, __: Any, ___: Any, reason: Any, ____: Any
         ) -> None:
+            if reason.is_failure:
+                _LOGGER.debug("The broker closed the connection: %s", reason)
             call(finish, f"The broker closed the connection: {reason}")
 
         def on_message(_: mqtt.Client, __: Any, message: mqtt.MQTTMessage) -> None:
@@ -272,7 +274,7 @@ class GhostBedCloudClient(BedClient):
             await self._set(fields)
 
     async def _write(self, *messages: RawMessage) -> None:
-        _LOGGER.debug("Sending %s", ", ".join(describe(m) for m in messages))
+        log_raw("Sending", *messages)
         if fields := to_fields(*messages, now=self._now()):
             await self._set(fields)
 
@@ -280,7 +282,7 @@ class GhostBedCloudClient(BedClient):
         for _ in range(1 if _SEND_ONCE & fields.keys() else 2):
             if await self._set_once(fields):
                 return
-            _LOGGER.debug("Not acknowledged: %s", ", ".join(fields))
+            _LOGGER.debug("The bed did not acknowledge %s", ", ".join(fields))
         raise GhostBedConnectionError("The bed did not acknowledge the command")
 
     async def _set_once(self, fields: dict[str, str]) -> bool:
@@ -330,7 +332,7 @@ class GhostBedCloudClient(BedClient):
         """If the bed is silent, wait for it. Returns whether it was heard again."""
         if asyncio.get_running_loop().time() - self._last_heard < _QUIET_AFTER:
             return False
-        _LOGGER.debug("The bed is silent, so waiting for it")
+        _LOGGER.debug("The bed is silent, so the command waits for it")
         self._heard.clear()
         try:
             async with asyncio.timeout(_QUIET_TIMEOUT):
@@ -355,11 +357,15 @@ class GhostBedCloudClient(BedClient):
         if self._watchdog:
             self._watchdog.cancel()
         self._watchdog = asyncio.get_running_loop().call_later(
-            _REPORT_TIMEOUT, self._on_lost, attempt
+            _REPORT_TIMEOUT, self._on_silent, attempt
         )
         self._receive(*messages)
         if self._first_report and not self._first_report.done():
             self._first_report.set_result(None)
+
+    def _on_silent(self, attempt: int) -> None:
+        _LOGGER.debug("The bed has not reported for %s seconds", _REPORT_TIMEOUT)
+        self._on_lost(attempt)
 
     def _on_lost(self, attempt: int) -> None:
         # Ignore subscriptions that were closed on purpose or already replaced.

@@ -267,4 +267,4 @@ async def test_diagnostics(
     assert diagnostics["state"]["left"]["heart_rate"] == "**REDACTED**"
     assert diagnostics["state"]["left"]["target_temperature"] == 70
     assert bed.device.address not in str(diagnostics)
-    assert diagnostics["service_info"]["name"] == bed.device.name
+    assert diagnostics["service_info"]["name"] == "GB_B1_**REDACTED**"

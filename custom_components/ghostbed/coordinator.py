@@ -50,6 +50,7 @@ from .pyghostbed import (
     commands,
     is_single_zone,
 )
+from .pyghostbed.changes import describe_changes
 from .pyghostbed.cloud import GhostBedCloud
 from .pyghostbed.cloud_client import GhostBedCloudClient
 
@@ -69,17 +70,32 @@ _MANY_LOSSES = 5
 _LOSSES_WITHIN = timedelta(days=1)
 _LONG_LOSS = timedelta(minutes=15)
 
+_PROBLEMS_KEPT = 20
+
 type GhostBedConfigEntry = ConfigEntry[GhostBedCoordinator]
 
 
+@dataclass(frozen=True, slots=True)
+class ConnectionProblem:
+    """Something that went wrong with a connection."""
+
+    time: datetime
+    connection: ConnectionType
+    problem: str
+
+
 @dataclass(slots=True)
-class BluetoothTroubles:
-    """The recent problems of a bed's Bluetooth connection."""
+class ConnectionTroubles:
+    """The recent problems of a bed's connections, mostly of Bluetooth."""
 
     losses: deque[datetime] = field(
         default_factory=lambda: deque[datetime](maxlen=_MANY_LOSSES)
     )
     unreachable_since: datetime | None = None
+    problems: deque[ConnectionProblem] = field(
+        default_factory=lambda: deque[ConnectionProblem](maxlen=_PROBLEMS_KEPT)
+    )
+    """What went wrong lately with either connection, for diagnostics."""
 
     def are_bad(self, now: datetime) -> bool:
         """Return whether another connection would help."""
@@ -91,11 +107,18 @@ class BluetoothTroubles:
 
 
 # Kept outside the coordinator, as each attempt to set up an entry has a new one.
-_TROUBLES: HassKey[dict[str, BluetoothTroubles]] = HassKey(f"{DOMAIN}_troubles")
+_TROUBLES: HassKey[dict[str, ConnectionTroubles]] = HassKey(f"{DOMAIN}_troubles")
 
 
 def _issue_id(entry_id: str) -> str:
     return f"unreliable_bluetooth_{entry_id}"
+
+
+@callback
+def async_get_problems(hass: HomeAssistant, entry_id: str) -> list[ConnectionProblem]:
+    """Return what went wrong lately, also for an entry that is not loaded."""
+    troubles = hass.data.get(_TROUBLES, {}).get(entry_id)
+    return list(troubles.problems) if troubles else []
 
 
 @callback
@@ -141,7 +164,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         self._failures: dict[ConnectionType, int] = {}
         self._paused_until: dict[ConnectionType, datetime] = {}
         self._troubles = hass.data.setdefault(_TROUBLES, {}).setdefault(
-            entry.entry_id, BluetoothTroubles()
+            entry.entry_id, ConnectionTroubles()
         )
         self._cloud: GhostBedCloud | None = None
         self._refresh_token: str | None = entry.data.get(CONF_REFRESH_TOKEN)
@@ -155,6 +178,9 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
                 # Such as when the account was added because of that. Failing to
                 # connect can take a while, so use Wi-Fi first.
                 self._pause(ConnectionType.BLUETOOTH)
+        # The last problem that was logged for each, to not repeat it every minute.
+        self._last_problem: dict[ConnectionType, str] = {}
+        self._logged_state = BedState()
         self._shut_down = False
 
     @property
@@ -179,6 +205,11 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         if self.has_both:
             return self.preference.order
         return (ConnectionType.WIFI if self._cloud else ConnectionType.BLUETOOTH,)
+
+    @property
+    def paused_until(self) -> dict[ConnectionType, datetime]:
+        """Return the connections that failed, and until when the other goes first."""
+        return {c: t for c, t in self._paused_until.items() if self._is_paused(c)}
 
     @property
     def connection(self) -> ConnectionType | None:
@@ -254,10 +285,6 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
                 except (GhostBedError, UpdateFailed) as err:
                     errors[connection] = err
                 else:
-                    for other, error in errors.items():
-                        _LOGGER.debug(
-                            "%s could not use %s: %s", self.name, other, error
-                        )
                     await self._async_use(connection, client)
                     return client.state
             self._async_check_troubles()
@@ -281,6 +308,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         """
         if self._shut_down:
             raise GhostBedError("The integration is stopping")
+        started = self.hass.loop.time()
         try:
             client = self._async_prepare_client(connection)
             reported = self._reported[connection] = asyncio.Event()
@@ -297,7 +325,8 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
                 raise
             finally:
                 del self._reported[connection]
-        except GhostBedError, UpdateFailed:
+        except (GhostBedError, UpdateFailed) as err:
+            self._async_add_problem(connection, err, self.hass.loop.time() - started)
             if connection is ConnectionType.BLUETOOTH:
                 self._troubles.unreachable_since = (
                     self._troubles.unreachable_since or dt_util.utcnow()
@@ -305,7 +334,45 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
             raise
         if connection is ConnectionType.BLUETOOTH:
             self._troubles.unreachable_since = None
+        self._last_problem.pop(connection, None)
+        _LOGGER.debug(
+            "%s: connected over %s in %.1f seconds",
+            self.name,
+            connection,
+            self.hass.loop.time() - started,
+        )
         return client
+
+    @callback
+    def _async_add_problem(
+        self, connection: ConnectionType, error: Exception, seconds: float
+    ) -> None:
+        """Log and keep why a connection failed, unless it is the same as before."""
+        problem, then = str(error), ""
+        if isinstance(error, UpdateFailed):
+            # The full text says how long ago the bed was seen, so it always differs.
+            problem = "The bed is not in range"
+        elif len(self.connections) > 1 and self._is_paused(connection):
+            until = dt_util.as_local(self._paused_until[connection])
+            then = f". The other connection goes first until {until:%H:%M:%S}"
+        if self._last_problem.get(connection) == problem and not then:
+            return
+        self._last_problem[connection] = problem
+        _LOGGER.debug(
+            "%s: could not connect over %s after %.1f seconds: %s%s",
+            self.name,
+            connection,
+            seconds,
+            error,
+            then,
+        )
+        self._async_keep_problem(connection, problem)
+
+    @callback
+    def _async_keep_problem(self, connection: ConnectionType, problem: str) -> None:
+        self._troubles.problems.append(
+            ConnectionProblem(dt_util.utcnow(), connection, problem)
+        )
 
     @callback
     def _async_prepare_client(self, connection: ConnectionType) -> BedClient:
@@ -340,7 +407,15 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
     async def _async_use(self, connection: ConnectionType, client: BedClient) -> None:
         """Use a client that has connected, and disconnect the one before it."""
         old, self.client = self.client, client
+        if self._client_type not in (None, connection):
+            _LOGGER.debug(
+                "%s: now uses %s instead of %s",
+                self.name,
+                connection,
+                self._client_type,
+            )
         self._client_type = connection
+        self._async_log_changes(client.state)
         self._connected_at = dt_util.utcnow()
         self._paused_until.pop(connection, None)
         # A lost connection may still have something to close.
@@ -362,12 +437,9 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
                     client = await self._async_connect(connection)
                 except GhostBedAuthError:
                     self.config_entry.async_start_reauth(self.hass)
-                except (GhostBedError, UpdateFailed) as err:
-                    _LOGGER.debug(
-                        "%s cannot use %s yet: %s", self.name, connection, err
-                    )
+                except GhostBedError, UpdateFailed:
+                    pass  # Already logged.
                 else:
-                    _LOGGER.debug("%s now uses %s", self.name, connection)
                     await self._async_use(connection, client)
                     self.async_set_updated_data(client.state)
                     return
@@ -408,15 +480,20 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         elif client is not self.client:
             return  # It was replaced.
         elif client.connected:
+            self._async_log_changes(client.state)
             self.async_set_updated_data(client.state)
         else:
             self._async_lost(connection)
 
     @callback
     def _async_lost(self, connection: ConnectionType) -> None:
-        _LOGGER.info("Lost the %s connection to %s", connection, self.name)
+        now = dt_util.utcnow()
+        lasted = timedelta(seconds=int((now - self._connected_at).total_seconds()))
+        _LOGGER.info(
+            "Lost the %s connection to %s after %s", connection, self.name, lasted
+        )
         if connection in self.connections:  # If not, the user turned it off.
-            now = dt_util.utcnow()
+            self._async_keep_problem(connection, f"Lost after {lasted}")
             if now - self._connected_at >= _LONGEST_PAUSE:
                 self._failures.pop(connection, None)
             self._pause(connection)
@@ -427,6 +504,16 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         self.last_update_success = False
         self.async_update_listeners()
         self._async_reconnect()
+
+    @callback
+    def _async_log_changes(self, state: BedState) -> None:
+        """Log what changed in words. The library can log the messages themselves."""
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+        changes = describe_changes(self._logged_state, state)
+        self._logged_state = state
+        if changes:
+            _LOGGER.debug("%s: %s", self.name, ", ".join(changes))
 
     @callback
     def _async_check_troubles(self) -> None:
