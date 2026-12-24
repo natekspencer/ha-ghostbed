@@ -145,18 +145,20 @@ account**.
 
 ### Each side
 
+The sleep sensors and the sleep window need a GhostBed account.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/side-controls-dark.png">
     <img alt="A side's climate control and timer" src="docs/side-controls-light.png" width="400" align="top">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/side-sensors-dark.png">
-    <img alt="A side's breathing and heart rates" src="docs/side-sensors-light.png" width="400" align="top">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/side-configuration-dark.png">
+    <img alt="A side's settings: climate response, schedule, and the start and end of its sleep window" src="docs/side-configuration-light.png" width="400" align="top">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/side-configuration-dark.png">
-    <img alt="A side's climate response and schedule" src="docs/side-configuration-light.png" width="400" align="top">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/side-sensors-dark.png">
+    <img alt="A side's sensors: breathing and heart rates, and last night's sleep, such as its score, time asleep, bedtime, wake time and shares of deep, light and REM sleep" src="docs/side-sensors-light.png" width="400" align="top">
   </picture>
 </p>
 

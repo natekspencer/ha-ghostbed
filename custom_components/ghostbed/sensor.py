@@ -89,7 +89,9 @@ def _duration(
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.MINUTES,
         state_class=SensorStateClass.MEASUREMENT,
-        suggested_display_precision=1 if shown_in is UnitOfTime.HOURS else 0,
+        # Hours are shown as hours and minutes, made from the rounded number. With one
+        # decimal, those would be up to four minutes off.
+        suggested_display_precision=2 if shown_in is UnitOfTime.HOURS else 0,
         suggested_unit_of_measurement=shown_in,
         value_fn=value_fn,
     )

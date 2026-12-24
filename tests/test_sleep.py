@@ -14,6 +14,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.ghostbed.const import CONF_REFRESH_TOKEN
 from custom_components.ghostbed.pyghostbed import GhostBedError, Side
@@ -150,6 +151,20 @@ async def test_sensors(
         else:
             assert state == expected
         assert _state(hass, f"sensor.bed_right_side_{name}") == STATE_UNKNOWN
+
+
+async def test_time_asleep_precision(
+    hass: HomeAssistant,
+    cloud: FakeCloud,
+    account: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Rounding hours for display changes them by less than a minute."""
+    await _set_up(hass, account)
+    for name in ("time_asleep", "time_in_bed"):
+        entity = entity_registry.async_get(f"sensor.bed_left_side_{name}")
+        assert entity
+        assert entity.options["sensor"]["suggested_display_precision"] == 2
 
 
 async def test_night_has_to_end(
