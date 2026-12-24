@@ -155,8 +155,7 @@ class GhostBedCloud:
     ) -> SleepReport | None:
         """Return a side's report for the night that starts on a date.
 
-        This is None if nobody slept there. The report can change until the night
-        has ended.
+        It can change until its sleep window ends, or when the window is changed.
         """
         return SleepReport.from_reply(
             await self._call(

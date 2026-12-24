@@ -90,7 +90,7 @@ class SleepReport:
     sleep_age: int | None
     """In years."""
     time_asleep: int | None
-    """This and the other durations are in minutes."""
+    """None if nobody slept. This and the other durations are in minutes."""
     time_in_bed: int | None
     time_awake: int | None
     time_to_fall_asleep: int | None
@@ -107,20 +107,18 @@ class SleepReport:
 
     @classmethod
     def from_reply(cls, data: Any) -> Self | None:
-        """Return the report in a reply, or None if nobody slept."""
+        """Return the report in a reply, or None if there is none."""
         if data is None:
             return None
         if not isinstance(data, dict):
             raise GhostBedError("The cloud sent an invalid sleep report")
-        # Without any sleep, every value is zero.
-        if not (time_asleep := _minutes(data.get("sleepDuration"))):
-            return None
         _, _, window_end = str(data.get("sleepWindow")).partition("~")
         return cls(
             window_end=_time(window_end),
             score=_number(data.get("sleepScore")),
             sleep_age=_number(data.get("sleepAge")) or None,
-            time_asleep=time_asleep,
+            # Without any sleep, every value is zero.
+            time_asleep=_minutes(data.get("sleepDuration")) or None,
             time_in_bed=_minutes(data.get("onbedTime")),
             time_awake=_minutes(data.get("sleepWakeTime")),
             time_to_fall_asleep=_minutes(data.get("sleepFallAsleep")),

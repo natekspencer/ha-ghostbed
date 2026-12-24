@@ -22,7 +22,11 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 _INTERVAL = timedelta(minutes=30)
-_NOON = 12
+# How long to keep the report before it if a night seems to be without sleep, as its
+# report may not be ready.
+_TIME_TO_REPORT = timedelta(hours=3)
+# One can be going on and one be late, so look at the one before those too.
+_NIGHTS = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,17 +93,22 @@ class GhostBedSleepCoordinator(DataUpdateCoordinator[SleepData]):
             ) from err
 
     async def _async_last_night(self, side: Side) -> SleepReport | None:
-        """Return the report of the last night that has ended."""
+        """Return the report of the last night that has ended, if anybody slept.
+
+        What a night is depends on the side's window, which can also be in the day.
+        """
         now = dt_util.now()
         bed_id = self.config_entry.data[CONF_DEVICE_ID]
-        # A night has the date of its evening.
-        night = now.date() - timedelta(days=1)
-        report = await self._cloud.sleep_report(bed_id, side, night)
-        ended = report and (
-            report.window_end is None or report.window_end <= now.replace(tzinfo=None)
-        )
-        if not ended and now.hour < _NOON:
-            # It is still going on, or not ready, so keep the one before it.
-            night -= timedelta(days=1)
+        for days in range(_NIGHTS):
+            night = now.date() - timedelta(days=days)
             report = await self._cloud.sleep_report(bed_id, side, night)
-        return report
+            if report is None or report.window_end is None:
+                continue
+            since_end = now.replace(tzinfo=None) - report.window_end
+            if since_end < timedelta():
+                continue  # It is still going on, or yet to start.
+            if report.time_asleep:
+                return report
+            if since_end >= _TIME_TO_REPORT:
+                return None
+        return None

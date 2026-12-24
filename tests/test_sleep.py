@@ -184,6 +184,24 @@ async def test_nobody_slept(
     assert _state(hass) == STATE_UNKNOWN
 
 
+async def test_sleeping_in_the_day(
+    hass: HomeAssistant,
+    cloud: FakeCloud,
+    account: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A window can start and end on the same day."""
+    today = WEDNESDAY[1]
+    for day, score in ((TUESDAY[1], 70), (today, 30)):
+        window = f"{day} 07:30~{day} 16:00"
+        cloud.reports[1, day] = _report(day, day, sleepWindow=window, sleepScore=score)
+    await _set_up(hass, account)
+    assert _state(hass) == "70"
+    cloud.reports[1, today]["sleepScore"] = 82
+    await _wait(hass, freezer, hours=8, minutes=1)
+    assert _state(hass) == "82"
+
+
 async def test_cloud_offline(
     hass: HomeAssistant,
     cloud: FakeCloud,
@@ -302,7 +320,8 @@ def test_durations(text: str, minutes: int | None) -> None:
 def test_odd_replies() -> None:
     """Missing values are unknown, and other replies are refused."""
     assert SleepReport.from_reply(None) is None
-    assert SleepReport.from_reply({}) is None
+    report = SleepReport.from_reply({})
+    assert report and report.time_asleep is None
     report = SleepReport.from_reply({"sleepDuration": "7h", "sleepScore": "x"})
     assert report and report.time_asleep == 420
     assert (report.score, report.bedtime, report.window_end) == (None, None, None)
