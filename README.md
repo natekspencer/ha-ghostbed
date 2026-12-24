@@ -119,12 +119,24 @@ return to it, and for longer if it keeps failing. **Connection type** shows whic
 is in use. To forget your account, select **Reconfigure** and then **Remove the
 account**.
 
-## 📸 Screenshot
+## 📸 Screenshots
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/device-dark.png">
-    <img alt="The Climate Pro's device page in Home Assistant, with both sides' climate controls and timers, ambient temperature, breathing and heart rates for each side, water level, and settings for daily hygiene, climate response, schedules and sounds" src="docs/device-light.png" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bed-controls-dark.png">
+    <img alt="Climate controls and timers for each side" src="docs/bed-controls-light.png" width="400" align="top">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bed-sensors-dark.png">
+    <img alt="Sensors: ambient temperature, each side's breathing and heart rates, and water level" src="docs/bed-sensors-light.png" width="400" align="top">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bed-configuration-dark.png">
+    <img alt="Settings: connection preference, daily hygiene and its start time, sounds, and each side's climate response and schedule" src="docs/bed-configuration-light.png" width="400" align="top">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bed-diagnostic-dark.png">
+    <img alt="Diagnostics: connection type and error" src="docs/bed-diagnostic-light.png" width="400" align="top">
   </picture>
 </p>
 
