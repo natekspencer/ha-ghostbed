@@ -419,7 +419,7 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_connection(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask how to use a new account, which does not have to include Wi-Fi."""
+        """Ask how to use a new account, which some only want for sleep reports."""
         assert self._new_account
         if user_input is None:
             return self.async_show_form(

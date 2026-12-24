@@ -415,6 +415,7 @@ async def test_add_during_setup(
     assert entry.options == {CONF_CONNECTION: "bluetooth_only"}
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.connection == "bluetooth"
+    assert entry.runtime_data.sleep
 
 
 async def test_add_wrong_account(

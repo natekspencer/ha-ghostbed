@@ -86,7 +86,8 @@ When you add the integration yourself, it asks how to connect:
 
 - **Bluetooth** is recommended if the bed is in range. It is faster and keeps
   working without the internet. After connecting, you can also sign in to your
-  GhostBed account to add Wi-Fi as a backup, or continue without it.
+  GhostBed account to add [sleep reports](#sleep-reports) and Wi-Fi as a backup, or
+  continue without it.
 - **Wi-Fi** works from anywhere, but only while GhostBed's servers do. Sign in with
   your GhostBed account, then enter the code that GhostBed emails you.
 
