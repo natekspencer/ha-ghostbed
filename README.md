@@ -95,6 +95,15 @@ The password is not saved. Home Assistant keeps the email address and a token th
 stays signed in, and asks you to sign in again if GhostBed ends that. Diagnostics
 include neither.
 
+The GhostBed app and Home Assistant can use the same account. However, signing out in
+the app also signs out Home Assistant, and GhostBed can sign out everything when
+something tries to use a sign-in that has ended. If you are asked to sign in again
+repeatedly:
+
+1. Open the GhostBed app on every phone that has it, and any other Home Assistant with
+   the account, so that each one notices that it is signed out.
+2. Then sign in again on all of them.
+
 #### Using both
 
 A bed can use both, so that one takes over when the other fails:

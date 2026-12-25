@@ -176,7 +176,8 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         self._refresh_token: str | None = entry.data.get(CONF_REFRESH_TOKEN)
         self.sleep: GhostBedSleepCoordinator | None = None
         """The sleep reports, if there is an account to get them from."""
-        if self._refresh_token:
+        # It is None after the account was signed out, until the user signs in again.
+        if CONF_REFRESH_TOKEN in entry.data:
             self._cloud = GhostBedCloud(
                 async_get_clientsession(hass),
                 refresh_token=self._refresh_token,
@@ -623,8 +624,12 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
                 _LOGGER.debug("Could not check the account: %s", err)
 
     @callback
-    def _async_store_token(self, token: str) -> None:
-        """Keep the newest token, as each one works only once."""
+    def _async_store_token(self, token: str | None) -> None:
+        """Keep the newest token, or none once it is refused.
+
+        Each one works only once. Trying one again, such as after a restart, would
+        sign out everything else that uses the account.
+        """
         entries = self.hass.config_entries
         replaced, self._refresh_token = self._refresh_token, token
         # In the meantime, the entry could be removed or the user sign in again.

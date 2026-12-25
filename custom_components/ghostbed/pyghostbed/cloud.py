@@ -82,6 +82,10 @@ class GhostBedCloud:
     Signing in needs a code that is emailed each time. After that, only the
     refresh token is needed. It is replaced whenever it is used, which happens
     about every hour, so on_refresh_token must store each new one.
+
+    Trying one that was used before, or whose sign-in has ended, ends every sign-in
+    on the account, also those of the app. So a refused one is forgotten, and
+    on_refresh_token gets None to do the same.
     """
 
     def __init__(
@@ -89,7 +93,7 @@ class GhostBedCloud:
         session: aiohttp.ClientSession,
         *,
         refresh_token: str | None = None,
-        on_refresh_token: Callable[[str], None] | None = None,
+        on_refresh_token: Callable[[str | None], None] | None = None,
     ) -> None:
         """Initialize the account."""
         self._session = session
@@ -228,6 +232,8 @@ class GhostBedCloud:
             "ghost/login/refresh", {"refreshToken": self._refresh_token}
         )
         if code in _RENEWAL_REFUSED:
+            self._token = None
+            self._keep(None)
             raise GhostBedAuthError(f"The sign-in was not renewed: {message}")
         token = self._store(self._check(code, message, data))
         _LOGGER.debug("Renewed the sign-in")
@@ -248,10 +254,13 @@ class GhostBedCloud:
             if lifetime
             else float("inf")
         )
-        self._refresh_token = str(refresh_token)
-        if self._on_refresh_token:
-            self._on_refresh_token(self._refresh_token)
+        self._keep(str(refresh_token))
         return token
+
+    def _keep(self, refresh_token: str | None) -> None:
+        self._refresh_token = refresh_token
+        if self._on_refresh_token:
+            self._on_refresh_token(refresh_token)
 
     @staticmethod
     def _check(code: int, message: str, data: Any) -> Any:

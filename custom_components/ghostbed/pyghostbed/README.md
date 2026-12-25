@@ -100,7 +100,8 @@ async def main(email: str, password: str) -> None:
 ```
 
 Next time, pass the last token that was saved as `refresh_token` instead of
-signing in. Each one works only once, so always keep the newest.
+signing in. Each one works only once, so always keep the newest. `save` gets `None`
+when it is refused: forget it then, as trying it again signs out the app too.
 
 Power, targets, climate response, timers, boost and sounds have been tested on the
 left side of a real bed this way, with `scripts/cloud_check.py`. Schedules, hygiene
@@ -172,10 +173,17 @@ read with `scripts/sleep_probe.py` on 2026-12-24:
 - The bed's topic also has `lz_sleep_…` messages, which the app does not use. The
   reports are probably made from them.
 
-Signing in did not sign the app out, but `ghost/login/logout` ended every sign-in on
-the account at once, so the client does not use it. Renewing one of those then failed
-with code 500, `Refresh token is invalid, expired, or already used`, and other calls
-with 401. Not known: how long an unused `refreshToken` lasts.
+Several sign-ins on one account work at the same time, and a new one does not end the
+others. Two things do end all of them:
+
+- `ghost/login/logout`, so the client does not use it. Other calls then fail with 401.
+- Renewing with a `refreshToken` that was already used. One from a sign-in that has
+  ended seems to do the same. Other sign-ins then work until they have to be renewed,
+  which can be an hour later. So anything that keeps trying an old one, even the app,
+  keeps signing out the rest.
+
+Renewing an ended sign-in fails with code 401 or 500, `Refresh token is invalid,
+expired, or already used`. Not known: how long an unused `refreshToken` lasts.
 
 ## Seen on a real bed
 
