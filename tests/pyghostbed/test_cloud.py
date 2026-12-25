@@ -252,13 +252,22 @@ async def test_renewal_problems(
     session: FakeSession, reply: Any, error: type[GhostBedError]
 ) -> None:
     """Only a refusal means signing in again. Others can be tried again."""
-    cloud = _cloud(session, refresh_token="refresh0")
+    kept: list[str | None] = []
+    cloud = _cloud(session, refresh_token="refresh0", on_refresh_token=kept.append)
     session.replies[REFRESH] = reply
     with pytest.raises(GhostBedError) as caught:
         await cloud.beds()
     assert type(caught.value) is error
     del session.replies[REFRESH]
-    assert await cloud.beds()
+    if error is GhostBedAuthError:
+        # Sending it again would end every sign-in on the account.
+        with pytest.raises(GhostBedAuthError):
+            await cloud.beds()
+        assert session.paths() == [REFRESH]
+        assert kept == [None]
+    else:
+        assert await cloud.beds()
+        assert kept == ["refresh1"]
 
 
 async def test_not_signed_in(session: FakeSession) -> None:

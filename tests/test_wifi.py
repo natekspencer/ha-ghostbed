@@ -441,6 +441,26 @@ async def test_signed_out_new_email(
     assert {entry.data[CONF_REFRESH_TOKEN]} == cloud.valid
 
 
+async def test_signed_out_is_not_tried_again(
+    hass: HomeAssistant, cloud: FakeCloud, entry: MockConfigEntry
+) -> None:
+    """An ended sign-in is used once, as it would end those of the app each time."""
+    cloud.sign_out()
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert cloud.refused == 1
+
+    app = cloud.issue()
+    for _ in range(2):
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert cloud.refused == 1
+    assert cloud.valid == {app}
+    result = await _reauth(hass, entry)
+    assert result["reason"] == "reauth_successful"
+    assert cloud.valid == {app, entry.data[CONF_REFRESH_TOKEN]}
+
+
 async def test_signed_out_during_command(
     hass: HomeAssistant, cloud: FakeCloud, setup: MockConfigEntry
 ) -> None:
@@ -459,7 +479,6 @@ async def test_wrong_account(
     hass: HomeAssistant, cloud: FakeCloud, entry: MockConfigEntry
 ) -> None:
     """Signing in to an account without the bed changes nothing."""
-    old = entry.data[CONF_REFRESH_TOKEN]
     cloud.sign_out()
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -467,7 +486,8 @@ async def test_wrong_account(
     result = await _reauth(hass, entry)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "wrong_account"
-    assert entry.data[CONF_REFRESH_TOKEN] == old
+    assert entry.data[CONF_REFRESH_TOKEN] is None
+    assert entry.data[CONF_EMAIL] == EMAIL
 
 
 async def test_diagnostics(

@@ -51,6 +51,7 @@ class FakeCloud:
             **{"rInBed": "23:15", "rUpBed": "08:00"},
         }
         self._issued = 0
+        self.refused = 0
         self._received: Callable[[bytes], None] | None = None
         self._lost: Callable[[], None] | None = None
 
@@ -86,6 +87,9 @@ class FakeCloud:
                 return 200, "", self._tokens()
             case "login/refresh":
                 if body["refreshToken"] not in self.valid:
+                    # This also ends the other sign-ins, once they have to be renewed.
+                    self.valid.clear()
+                    self.refused += 1
                     return 401, "Unauthorized", None
                 self.valid.remove(body["refreshToken"])
                 if self.renewing:
