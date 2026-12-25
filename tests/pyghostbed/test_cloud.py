@@ -212,6 +212,17 @@ async def test_renewed_when_refused(session: FakeSession) -> None:
     assert session.paths() == [REFRESH, BEDS, BEDS, REFRESH, BEDS]
 
 
+async def test_nothing_sent_once_signed_out(session: FakeSession) -> None:
+    """After a refused renewal, the token that was in use is not tried either."""
+    cloud = _cloud(session, refresh_token="refresh0")
+    await cloud.beds()
+    session.replies[BEDS] = session.replies[REFRESH] = {"code": 401, "message": "no"}
+    for _ in range(2):
+        with pytest.raises(GhostBedAuthError):
+            await cloud.beds()
+    assert session.paths() == [REFRESH, BEDS, BEDS, REFRESH]
+
+
 async def test_renewal_survives_cancelling(session: FakeSession) -> None:
     """A new refresh token is kept even if nobody waits for it any more."""
     kept: list[str] = []

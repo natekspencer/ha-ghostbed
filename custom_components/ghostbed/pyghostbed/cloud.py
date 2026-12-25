@@ -232,6 +232,7 @@ class GhostBedCloud:
             "ghost/login/refresh", {"refreshToken": self._refresh_token}
         )
         if code in _RENEWAL_REFUSED:
+            self._token = None
             self._keep(None)
             raise GhostBedAuthError(f"The sign-in was not renewed: {message}")
         token = self._store(self._check(code, message, data))
