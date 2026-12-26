@@ -30,8 +30,8 @@ and less tested.
 - Home Assistant 2026.10 or later.
 - For Bluetooth, an adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html)
   in range of the bed. A proxy needs active connections turned on.
-- For Wi-Fi, a bed that is already on Wi-Fi in the GhostBed app, and the email
-  address and password of the account.
+- For Wi-Fi and sleep reports, a bed that is already on Wi-Fi in the GhostBed app, and
+  a GhostBed account, preferably [one of its own](#a-separate-account).
 
 <!-- BEGIN AUTO-GENERATED INSTALLATION -->
 
@@ -85,24 +85,45 @@ Alternatively:
 When you add the integration yourself, it asks how to connect:
 
 - **Bluetooth** is recommended if the bed is in range. It is faster and keeps
-  working without the internet. After connecting, you can also sign in to your
+  working without the internet. After connecting, you can also sign in to a
   GhostBed account to add [sleep reports](#sleep-reports) and Wi-Fi as a backup, or
   continue without it.
 - **Wi-Fi** works from anywhere, but only while GhostBed's servers do. Sign in with
-  your GhostBed account, then enter the code that GhostBed emails you.
+  a GhostBed account, then enter the code that GhostBed emails you.
 
 The password is not saved. Home Assistant keeps the email address and a token that
 stays signed in, and asks you to sign in again if GhostBed ends that. Diagnostics
 include neither.
 
-The GhostBed app and Home Assistant can use the same account. However, signing out in
-the app also signs out Home Assistant, and GhostBed can sign out everything when
-something tries to use a sign-in that has ended. If you are asked to sign in again
-repeatedly:
+#### A separate account
 
-1. Open the GhostBed app on every phone that has it, and any other Home Assistant with
-   the account, so that each one notices that it is signed out.
-2. Then sign in again on all of them.
+We recommend a GhostBed account just for Home Assistant, which joins your bed. If it
+shares yours, signing out in the app also signs out Home Assistant. GhostBed also ends
+every sign-in of an account when a phone or Home Assistant tries one that has ended, so
+they can keep signing each other out.
+
+A second phone makes this easier. With only one, create the invitation code first and
+write it down. Then sign out, create the new account and continue with step 3 on the same
+phone, before the code expires.
+
+1. On the second phone, create a new account in the GhostBed app, with another email
+   address.
+2. On your own phone, open **Your Beds** in the app and select **Create invitation
+   code**. It works once, and only for a few minutes.
+3. Next to the bed, add it in the app on the second phone, and enter the code when it
+   says that the bed is linked to another account.
+4. Sign out of the new account on that phone. Do this before the next step, as it would
+   sign out Home Assistant too.
+5. Sign in to the new account in Home Assistant. If the bed already uses yours, open the
+   three-dot menu of its entry, select **Reconfigure** and then **Sign in to GhostBed
+   again**.
+
+The new account has the same sleep reports, sleep windows and control over Wi-Fi. Don't
+sign in to it anywhere else.
+
+Your own account works too. If you are then asked to sign in repeatedly, open the app on
+every phone that has it, and any other Home Assistant with the account, so that each one
+notices that it is signed out. Then sign in again on all of them.
 
 #### Using both
 
@@ -196,7 +217,7 @@ And these are for the whole bed:
 
 | Entity | Notes |
 | --- | --- |
-| Water level | Reports a problem when the water is low |
+| Water level | Reports a problem when the water is low, until it has been fine for 5 minutes |
 | Error | E1 to E6, as in the official app |
 | Ambient temperature | |
 | Sounds | |
@@ -231,7 +252,8 @@ not count. If you change the window, GhostBed also makes new reports for nights 
 have ended.
 
 The reports change when the window ends, and are checked every half hour. If nobody
-slept on that side, they are unknown from three hours after that. The weekly and
+slept on that side, they are unknown from eight hours after that, as a report can take
+that long. For a window in the day, it may only come after midnight. The weekly and
 monthly reports and the timeline are only in the app.
 
 ## 💡 Good to know

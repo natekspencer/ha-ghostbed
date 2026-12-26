@@ -146,16 +146,16 @@ BED_SENSORS = (
         # Without a unit, the temperature could be read as the wrong one.
         value_fn=lambda bed: None if bed.unit is None else bed.ambient_temperature,
     ),
-    GhostBedSensorDescription(
-        key="error",
-        translation_key="error",
-        device_class=SensorDeviceClass.ENUM,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        options=[error.name.lower() for error in ErrorCode],
-        # None if it is not a known error.
-        value_fn=lambda bed: (
-            bed.error.name.lower() if isinstance(bed.error, ErrorCode) else None
-        ),
+)
+_ERROR = GhostBedSensorDescription(
+    key="error",
+    translation_key="error",
+    device_class=SensorDeviceClass.ENUM,
+    entity_category=EntityCategory.DIAGNOSTIC,
+    options=[error.name.lower() for error in ErrorCode],
+    # None if it is not a known error.
+    value_fn=lambda bed: (
+        bed.error.name.lower() if isinstance(bed.error, ErrorCode) else None
     ),
 )
 _DISCONNECTED = "disconnected"
@@ -176,6 +176,7 @@ async def async_setup_entry(
     """Set up the sensors."""
     coordinator = entry.runtime_data
     async_add_entities((GhostBedConnectionSensor(coordinator, _CONNECTION),))
+    async_add_entities((GhostBedErrorSensor(coordinator, _ERROR),))
     async_add_entities(
         GhostBedSensor(coordinator, description) for description in BED_SENSORS
     )
@@ -237,6 +238,18 @@ class GhostBedSensor(GhostBedEntity, SensorEntity):
     def native_value(self) -> StateType:
         """Return the value."""
         return self.entity_description.value_fn(self._bed)
+
+
+class GhostBedErrorSensor(GhostBedSensor):
+    """The bed's error, with low water as steady as in its own sensor."""
+
+    @property
+    @override
+    def native_value(self) -> StateType:
+        """Return the error."""
+        if self._bed.error == ErrorCode.NONE and self.coordinator.water_low:
+            return ErrorCode.WATER_LOW.name.lower()
+        return super().native_value
 
 
 class GhostBedConnectionSensor(GhostBedEntity, SensorEntity):

@@ -73,6 +73,9 @@ _LONG_LOSS = timedelta(minutes=15)
 
 _PROBLEMS_KEPT = 20
 
+# With the water near the limit, the bed changes its mind every few seconds.
+_WATER_SETTLES = timedelta(minutes=5)
+
 # How long somebody who changes the preference waits to hear that it does not work.
 _PREFERENCE_TIMEOUT = 15
 _NAMES = {ConnectionType.BLUETOOTH: "Bluetooth", ConnectionType.WIFI: "Wi-Fi"}
@@ -191,6 +194,9 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         # The last problem that was logged for each, to not repeat it every minute.
         self._last_problem: dict[ConnectionType, str] = {}
         self._logged_state = BedState()
+        self.water_low: bool | None = None
+        """Whether the water is low, or was in the last few minutes."""
+        self._water_fine_since: datetime | None = None
         self._shut_down = False
 
     @property
@@ -448,7 +454,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
                 self._client_type,
             )
         self._client_type = connection
-        self._async_log_changes(client.state)
+        self._async_handle_state(client.state)
         self._connected_at = dt_util.utcnow()
         self._paused_until.pop(connection, None)
         # A lost connection may still have something to close.
@@ -517,7 +523,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         elif client is not self.client:
             return  # It was replaced.
         elif client.connected:
-            self._async_log_changes(client.state)
+            self._async_handle_state(client.state)
             self.async_set_updated_data(client.state)
         else:
             self._async_lost(connection)
@@ -538,9 +544,30 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
                 self._troubles.losses.append(now)
                 self._troubles.unreachable_since = now
                 self._async_check_troubles()
+        self._water_fine_since = None
         self.last_update_success = False
         self.async_update_listeners()
         self._async_reconnect()
+
+    @callback
+    def _async_handle_state(self, state: BedState) -> None:
+        self._async_log_changes(state)
+        if state.water_low or not self.water_low:
+            self.water_low = state.water_low
+            self._water_fine_since = None
+        elif state.water_low is None:  # Not known yet after connecting.
+            self._water_fine_since = None
+        elif self._water_fine_since is None:
+            self._water_fine_since = dt_util.utcnow()
+
+    @callback
+    def _async_check_water(self) -> None:
+        """Stop reporting low water once it has been fine for a while."""
+        since = self._water_fine_since
+        if since and dt_util.utcnow() - since >= _WATER_SETTLES:
+            self.water_low = False
+            self._water_fine_since = None
+            self.async_update_listeners()
 
     @callback
     def _async_log_changes(self, state: BedState) -> None:
@@ -574,6 +601,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
     def _async_check(self, _: datetime | None = None) -> None:
         """Look for a better connection, and at how Bluetooth is doing."""
         self._async_check_troubles()
+        self._async_check_water()
         if (
             self.connection is not None
             and self.connection is not self.connections[0]
