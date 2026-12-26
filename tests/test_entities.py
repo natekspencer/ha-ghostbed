@@ -5,6 +5,7 @@ from datetime import time
 from typing import Any
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -20,6 +21,7 @@ from custom_components.ghostbed.pyghostbed import (
 from tests.common import (
     ClientSessionGenerator,
     MockConfigEntry,
+    async_fire_time_changed,
     get_diagnostics_for_config_entry,
 )
 from tests.pyghostbed.simulator import SimulatedBed
@@ -148,6 +150,32 @@ async def test_sensors(
     bed.error = 99
     await _report(hass, bed)
     assert _get(hass, "sensor.bed_error").state == STATE_UNKNOWN
+
+
+async def test_water_near_the_limit(
+    hass: HomeAssistant,
+    bed: SimulatedBed,
+    setup: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Low water is reported at once, and until it has been fine for a while."""
+
+    async def check(expected: bool, minutes: int = 0) -> None:
+        for _ in range(minutes):
+            freezer.tick(60)
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done(wait_background_tasks=True)
+        water = _get(hass, "binary_sensor.bed_water_level").state
+        error = _get(hass, "sensor.bed_error").state
+        assert (water, error) == (("on", "water_low") if expected else ("off", "none"))
+
+    for _ in range(2):
+        for error in (ErrorCode.WATER_LOW, ErrorCode.NONE):
+            bed.error = error
+            await _report(hass, bed)
+            await check(True)
+        await check(True, minutes=4)
+    await check(False, minutes=2)
 
 
 async def test_timer(

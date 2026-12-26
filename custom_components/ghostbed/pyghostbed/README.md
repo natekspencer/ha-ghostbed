@@ -83,7 +83,7 @@ from pyghostbed.cloud import GhostBedCloud
 from pyghostbed.cloud_client import GhostBedCloudClient
 
 
-def save(refresh_token: str) -> None:
+def save(refresh_token: str | None) -> None:
     """Keep this somewhere private, replacing the last one."""
 
 

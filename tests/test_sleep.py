@@ -211,7 +211,9 @@ async def test_nobody_slept(
     cloud.reports[1, WEDNESDAY[0]] = _empty(*WEDNESDAY)
     await _set_up(hass, account)
     assert _state(hass) == "70"  # The report could still be on its way.
-    await _wait(hass, freezer, hours=4)
+    await _wait(hass, freezer, hours=6)
+    assert _state(hass) == "70"
+    await _wait(hass, freezer, hours=2)
     assert _state(hass) == STATE_UNKNOWN
 
 

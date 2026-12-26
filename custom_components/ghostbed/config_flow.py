@@ -58,6 +58,7 @@ from .pyghostbed.cloud_client import GhostBedCloudClient
 
 _LOGGER = logging.getLogger(__name__)
 
+_ACCOUNT_GUIDE = "https://github.com/natekspencer/ha-ghostbed#a-separate-account"
 _MAC = re.compile(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")
 # Names end in a part that differs by bed, such as GB_B2_1A2B3C.
 _UNIQUE_NAME = re.compile(r"GB_B\d+_\w{4,}", re.IGNORECASE)
@@ -325,6 +326,7 @@ class GhostBedConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=probatio.Schema(
                 {email: _EMAIL, probatio.Required(CONF_PASSWORD): _PASSWORD}
             ),
+            description_placeholders={"guide": _ACCOUNT_GUIDE},
             errors=errors,
         )
 

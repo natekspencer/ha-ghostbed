@@ -4,11 +4,11 @@
       "account_added": "Your account was added. Bluetooth is still used first, with Wi-Fi as a backup. To change this, use the connection preference on the bed's page.",
       "already_configured": "This bed is already set up",
       "already_in_progress": "This bed is already being set up",
-      "no_beds_on_account": "This account has no beds. Add the bed in the GhostBed app first.",
+      "no_beds_on_account": "This account has no beds. Add or join the bed in the GhostBed app first.",
       "no_devices_found": "No beds found. Make sure that the bed has power, its Bluetooth is on, and it is in range of Home Assistant or a Bluetooth proxy.",
       "reauth_successful": "Signed in again",
       "reconfigure_successful": "Your changes were saved",
-      "wrong_account": "The bed is not on this account"
+      "wrong_account": "The bed is not on this account. A separate account has to join the bed in the GhostBed app first."
     },
     "create_entry": {
       "with_account": "Bluetooth is used first, with Wi-Fi as a backup. To change this, use the connection preference on the bed's page."
@@ -43,7 +43,7 @@
       },
       "cloud": {
         "title": "Sign in to GhostBed",
-        "description": "Sign in with the account that you use in the GhostBed app. GhostBed then emails you a code.",
+        "description": "Use a separate GhostBed account for Home Assistant if you can, as sharing one with the app can sign both out. [How to set it up]({guide})\n\nAfter you continue, GhostBed emails a code to the account.",
         "data": {
           "email": "Email",
           "password": "Password"
@@ -76,7 +76,7 @@
       },
       "not_on_account": {
         "title": "The bed is not on this account",
-        "description": "{name} is not on the account that you signed in to. Try another account, or continue without one.",
+        "description": "{name} is not on the account that you signed in to. A separate account has to join the bed in the GhostBed app first. Try another account, or continue without one.",
         "menu_options": {
           "cloud": "Sign in to another account",
           "skip": "Continue without an account"
@@ -84,7 +84,7 @@
       },
       "reauth_confirm": {
         "title": "Sign in to GhostBed again",
-        "description": "GhostBed signed Home Assistant out. Sign in with the account that you use in the GhostBed app, and change the email address if it is different now. GhostBed then emails you a code.",
+        "description": "GhostBed signed Home Assistant out. If this keeps happening, use a separate GhostBed account for Home Assistant instead of the one in the app. [How to set it up]({guide})\n\nAfter you continue, GhostBed emails a code to the account.",
         "data": {
           "email": "Email",
           "password": "Password"

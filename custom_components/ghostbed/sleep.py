@@ -23,8 +23,8 @@ _LOGGER = logging.getLogger(__name__)
 
 _INTERVAL = timedelta(minutes=30)
 # How long to keep the report before it if a night seems to be without sleep, as its
-# report may not be ready.
-_TIME_TO_REPORT = timedelta(hours=3)
+# report may not be ready. For a window that ended at 18:30, it came after midnight.
+_TIME_TO_REPORT = timedelta(hours=8)
 # One can be going on and one be late, so look at the one before those too.
 _NIGHTS = 3
 

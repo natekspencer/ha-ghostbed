@@ -38,4 +38,4 @@ class GhostBedWaterSensor(GhostBedEntity, BinarySensorEntity):
     @override
     def is_on(self) -> bool | None:
         """Return whether the water is low."""
-        return self._bed.water_low
+        return self.coordinator.water_low
