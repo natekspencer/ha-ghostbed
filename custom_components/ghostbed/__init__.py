@@ -8,6 +8,7 @@ from .coordinator import (
     GhostBedConfigEntry,
     GhostBedCoordinator,
     async_forget_bluetooth_troubles,
+    async_forget_stays,
 )
 from .entity import bed_device_fields
 
@@ -25,6 +26,7 @@ PLATFORMS = [
 async def async_setup_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> bool:
     """Set up a bed from a config entry."""
     coordinator = GhostBedCoordinator(hass, entry)
+    await coordinator.async_load_stays()
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     # The sides are devices within this one, so it has to be there first.
@@ -61,3 +63,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) ->
 async def async_remove_entry(hass: HomeAssistant, entry: GhostBedConfigEntry) -> None:
     """Clean up after a removed config entry."""
     async_forget_bluetooth_troubles(hass, entry.entry_id)
+    await async_forget_stays(hass, entry.entry_id)

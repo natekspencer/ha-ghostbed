@@ -27,6 +27,7 @@ from .coordinator import GhostBedConfigEntry
 from .entity import GhostBedEntity, GhostBedSideEntity, GhostBedSleepEntity
 from .pyghostbed import BedState, ErrorCode, SideState, TemperatureUnit
 from .pyghostbed.sleep import SleepReport
+from .stays import Stay
 
 PARALLEL_UPDATES = 0
 
@@ -130,6 +131,38 @@ SLEEP_SENSORS = (
 
 
 @dataclass(frozen=True, kw_only=True)
+class GhostBedStaySensorDescription(SensorEntityDescription):
+    """Describes a sensor of the last long stay in bed on one side."""
+
+    value_fn: Callable[[Stay], int | None]
+
+
+STAY_SENSORS = (
+    GhostBedStaySensorDescription(
+        key="measured_time_in_bed",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        suggested_unit_of_measurement=UnitOfTime.HOURS,
+        value_fn=lambda stay: stay.minutes,
+    ),
+    GhostBedStaySensorDescription(
+        key="measured_average_heart_rate",
+        native_unit_of_measurement="bpm",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda stay: stay.heart_rate,
+    ),
+    GhostBedStaySensorDescription(
+        key="measured_average_breathing_rate",
+        native_unit_of_measurement="brpm",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda stay: stay.breathing_rate,
+    ),
+)
+
+
+@dataclass(frozen=True, kw_only=True)
 class GhostBedSensorDescription(SensorEntityDescription):
     """Describes a sensor of the whole bed."""
 
@@ -185,6 +218,11 @@ async def async_setup_entry(
         for side in coordinator.sides
         for description in SIDE_SENSORS
     )
+    async_add_entities(
+        GhostBedStaySensor(coordinator, description, side)
+        for side in coordinator.sides
+        for description in STAY_SENSORS
+    )
     if sleep := coordinator.sleep:
         async_add_entities(
             GhostBedSleepSensor(coordinator, sleep, description, side)
@@ -203,6 +241,25 @@ class GhostBedSideSensor(GhostBedSideEntity, SensorEntity):
     def native_value(self) -> int | None:
         """Return the value."""
         return self.entity_description.value_fn(self._state)
+
+
+class GhostBedStaySensor(GhostBedSideEntity, SensorEntity):
+    """What the bed measured during the last long stay on one side."""
+
+    entity_description: GhostBedStaySensorDescription
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return True, as the values stay true without a connection."""
+        return True
+
+    @property
+    @override
+    def native_value(self) -> int | None:
+        """Return the value, or None before the first long stay."""
+        stay = self.coordinator.stays[self._side].last
+        return None if stay is None else self.entity_description.value_fn(stay)
 
 
 class GhostBedSleepSensor(GhostBedSleepEntity, SensorEntity):

@@ -53,6 +53,8 @@ class SideState:
     heating: bool | None = None
     heart_rate: int | None = None
     breathing_rate: int | None = None
+    in_bed: bool | None = None
+    """Whether somebody is in bed, which is when there is a heart or breathing rate."""
     timer_remaining: int | None = None
     timer_total: int | None = None
     boost_remaining: int | None = None
@@ -101,6 +103,7 @@ class SideState:
             self,
             heart_rate=vitals.heart_rate,
             breathing_rate=vitals.breathing_rate,
+            in_bed=not (vitals.heart_rate is vitals.breathing_rate is None),
         )
 
 

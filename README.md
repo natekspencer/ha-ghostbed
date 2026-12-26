@@ -178,7 +178,8 @@ does not do that then.
 
 ### Each side
 
-The sleep sensors and the sleep window need a GhostBed account.
+The sleep sensors and the sleep window need a GhostBed account. **In bed** and the
+measured values do not.
 
 <p align="center">
   <picture>
@@ -191,7 +192,7 @@ The sleep sensors and the sleep window need a GhostBed account.
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/side-sensors-dark.png">
-    <img alt="A side's sensors: breathing and heart rates, and last night's sleep, such as its score, time asleep, bedtime, wake time and shares of deep, light and REM sleep" src="docs/side-sensors-light.png" width="400" align="top">
+    <img alt="A side's sensors: breathing and heart rates, whether somebody is in bed, the measured time in bed, and last night's sleep, such as its score, time asleep, bedtime, wake time and shares of deep, light and REM sleep" src="docs/side-sensors-light.png" width="400" align="top">
   </picture>
 </p>
 
@@ -208,6 +209,8 @@ a bed with one zone:
 | Climate response | Gentle, standard or responsive |
 | Schedule | Turns the schedule on or off. Set it up in the official app first |
 | Heart rate, breathing rate | Unknown when there is no reading |
+| In bed | On while the bed measures a heart or breathing rate |
+| Measured time in bed, average heart rate and average breathing rate | See [below](#time-in-bed) |
 | Boost remaining | Disabled by default |
 
 With a GhostBed account, each side also has last night's sleep report, as in the
@@ -229,6 +232,19 @@ And these are for the whole bed:
 The hygiene cycle makes the mattress hot for hours. Only start it when nobody is
 in bed, and keep that in mind before exposing it to a voice assistant or using
 it in an automation.
+
+### Time in bed
+
+The bed measures these without an account, whatever the sleep window is. They count
+stays of at least three hours, so a nap does not replace last night:
+
+- They change each time that somebody gets up, so getting up during the night shows the
+  night so far. Coming back within an hour continues it.
+- Time out of bed does not count, nor does time without a connection to the bed, except
+  for up to ten minutes.
+- They cannot tell whether somebody is asleep, and could count a pet. For the sleep
+  score and stages, use the reports below. Those have a **Time in bed** and averages of
+  their own, which differ as they only cover the sleep window.
 
 ### Sleep reports
 
@@ -260,6 +276,8 @@ monthly reports and the timeline are only in the app.
 
 - Over Bluetooth, Home Assistant stays connected to the bed, which is one of the
   four connections the official app says the bed supports.
+- If the bed goes silent for a minute, Home Assistant connects to it again. Otherwise,
+  somebody could seem to be in bed for hours.
 - Over Wi-Fi, changes take a few seconds to show. The bed sometimes goes silent for
   up to 20 seconds. Home Assistant then waits for it and sends the command once
   more, so it can take up to a minute to report that a command failed.

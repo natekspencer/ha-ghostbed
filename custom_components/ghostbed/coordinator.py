@@ -28,6 +28,7 @@ from homeassistant.helpers.event import (
     async_track_time_change,
     async_track_time_interval,
 )
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
@@ -54,6 +55,7 @@ from .pyghostbed.changes import describe_changes
 from .pyghostbed.cloud import GhostBedCloud
 from .pyghostbed.cloud_client import GhostBedCloudClient
 from .sleep import GhostBedSleepCoordinator
+from .stays import StayTracker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,6 +77,9 @@ _PROBLEMS_KEPT = 20
 
 # With the water near the limit, the bed changes its mind every few seconds.
 _WATER_SETTLES = timedelta(minutes=5)
+
+# How often to store how long somebody has been in bed.
+_SAVE_INTERVAL = timedelta(minutes=5)
 
 # How long somebody who changes the preference waits to hear that it does not work.
 _PREFERENCE_TIMEOUT = 15
@@ -137,6 +142,16 @@ def async_forget_bluetooth_troubles(hass: HomeAssistant, entry_id: str) -> None:
     ir.async_delete_issue(hass, DOMAIN, _issue_id(entry_id))
 
 
+def _stays_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    # These are vital signs, so only the user who runs Home Assistant can read them.
+    return Store(hass, 1, f"{DOMAIN}.{entry_id}", private=True)
+
+
+async def async_forget_stays(hass: HomeAssistant, entry_id: str) -> None:
+    """Forget how long somebody was in bed."""
+    await _stays_store(hass, entry_id).async_remove()
+
+
 class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
     """Keep a bed connected and share its state.
 
@@ -197,6 +212,10 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         self.water_low: bool | None = None
         """Whether the water is low, or was in the last few minutes."""
         self._water_fine_since: datetime | None = None
+        self.stays = {side: StayTracker() for side in self.sides}
+        """How long somebody is in bed on each side."""
+        self._stays_store = _stays_store(hass, entry.entry_id)
+        self._stays_saved = dt_util.utcnow()
         self._shut_down = False
 
     @property
@@ -265,6 +284,26 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
             },
         )
 
+    async def async_load_stays(self) -> None:
+        """Continue with how long somebody has been in bed, before a restart."""
+        stored = await self._stays_store.async_load() or {}
+        for side in self.sides:
+            if data := stored.get(side.name.lower()):
+                self.stays[side] = StayTracker.from_dict(data)
+
+    def _stays_as_dict(self) -> dict[str, Any]:
+        return {side.name.lower(): stay.as_dict() for side, stay in self.stays.items()}
+
+    @callback
+    def _async_update_stays(self, state: BedState | None) -> None:
+        """Measure the time in bed. The state is None if the bed is not connected."""
+        now = dt_util.utcnow()
+        for side, stay in self.stays.items():
+            stay.update(now, state.side(side) if state else None)
+        if now - self._stays_saved >= _SAVE_INTERVAL:
+            self._stays_saved = now
+            self._stays_store.async_delay_save(self._stays_as_dict)
+
     @callback
     def async_start(self) -> None:
         """Start watching for the bed and keeping it connected."""
@@ -292,6 +331,9 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
     @override
     async def async_shutdown(self) -> None:
         """Stop refreshing and disconnect."""
+        if not self._shut_down and self.client:
+            self._async_update_stays(None)
+            await self._stays_store.async_save(self._stays_as_dict())
         self._shut_down = True
         await super().async_shutdown()
         for client in self._clients.values():
@@ -545,6 +587,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
                 self._troubles.unreachable_since = now
                 self._async_check_troubles()
         self._water_fine_since = None
+        self._async_update_stays(None)
         self.last_update_success = False
         self.async_update_listeners()
         self._async_reconnect()
@@ -552,6 +595,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
     @callback
     def _async_handle_state(self, state: BedState) -> None:
         self._async_log_changes(state)
+        self._async_update_stays(state)
         if state.water_low or not self.water_low:
             self.water_low = state.water_low
             self._water_fine_since = None
@@ -602,6 +646,8 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         """Look for a better connection, and at how Bluetooth is doing."""
         self._async_check_troubles()
         self._async_check_water()
+        if self.client and self.client.connected:
+            self._async_update_stays(self.client.state)
         if (
             self.connection is not None
             and self.connection is not self.connections[0]
