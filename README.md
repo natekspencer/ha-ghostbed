@@ -276,8 +276,8 @@ monthly reports and the timeline are only in the app.
 
 - Over Bluetooth, Home Assistant stays connected to the bed, which is one of the
   four connections the official app says the bed supports.
-- If the bed goes silent for a minute, Home Assistant connects to it again. Otherwise,
-  somebody could seem to be in bed for hours.
+- If the bed goes silent for a minute and then doesn't answer either, Home Assistant
+  connects to it again. Otherwise, somebody could seem to be in bed for hours.
 - Over Wi-Fi, changes take a few seconds to show. The bed sometimes goes silent for
   up to 20 seconds. Home Assistant then waits for it and sends the command once
   more, so it can take up to a minute to report that a command failed.

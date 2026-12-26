@@ -331,16 +331,19 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
     @override
     async def async_shutdown(self) -> None:
         """Stop refreshing and disconnect."""
-        if not self._shut_down and self.client:
-            self._async_update_stays(None)
-            await self._stays_store.async_save(self._stays_as_dict())
+        save_stays = not self._shut_down and self.client
         self._shut_down = True
-        await super().async_shutdown()
-        for client in self._clients.values():
-            await client.disconnect()
-        if self._cloud:
-            # Its token is stored for the next coordinator.
-            await self._cloud.wait_until_renewed()
+        try:
+            if save_stays:
+                self._async_update_stays(None)
+                await self._stays_store.async_save(self._stays_as_dict())
+        finally:
+            await super().async_shutdown()
+            for client in self._clients.values():
+                await client.disconnect()
+            if self._cloud:
+                # Its token is stored for the next coordinator.
+                await self._cloud.wait_until_renewed()
 
     @override
     async def _async_update_data(self) -> BedState:

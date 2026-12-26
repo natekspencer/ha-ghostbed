@@ -2,11 +2,13 @@
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
 
 from custom_components.ghostbed.pyghostbed import SideState
 from custom_components.ghostbed.stays import Stay, StayTracker
@@ -159,3 +161,16 @@ async def test_entities(
     assert key in hass_storage
     await hass.config_entries.async_remove(setup.entry_id)
     assert key not in hass_storage
+
+
+async def test_disconnects_without_saving(
+    bed: SimulatedBed, setup: MockConfigEntry
+) -> None:
+    """The bed is disconnected even if the time in bed cannot be saved."""
+    assert bed.connected
+    with (
+        patch.object(Store, "async_save", side_effect=OSError),
+        pytest.raises(OSError),
+    ):
+        await setup.runtime_data.async_shutdown()
+    assert not bed.connected
