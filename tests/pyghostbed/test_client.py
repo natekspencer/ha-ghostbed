@@ -1,7 +1,7 @@
 """Test the client against the simulated bed."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from datetime import UTC, datetime, time, timedelta, timezone
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
@@ -38,9 +38,11 @@ def bed() -> SimulatedBed:
 
 
 @pytest.fixture
-def client(bed: SimulatedBed) -> GhostBedClient:
+async def client(bed: SimulatedBed) -> AsyncGenerator[GhostBedClient]:
     """Return a client for the simulated bed."""
-    return GhostBedClient(bed.device, connector=bed.connect, now=lambda: NOW)
+    client = GhostBedClient(bed.device, connector=bed.connect, now=lambda: NOW)
+    yield client
+    await client.disconnect()
 
 
 async def _settle() -> None:
@@ -78,7 +80,9 @@ async def test_connect_twice(bed: SimulatedBed, client: GhostBedClient) -> None:
 
 async def test_default_clock_is_local_time(bed: SimulatedBed) -> None:
     """The bed's clock is set to local time by default."""
-    await GhostBedClient(bed.device, connector=bed.connect).connect()
+    client = GhostBedClient(bed.device, connector=bed.connect)
+    await client.connect()
+    await client.disconnect()
     assert bed.clock is not None
     assert abs(datetime.now() - bed.clock) < timedelta(minutes=1)
 
@@ -171,6 +175,31 @@ async def test_connection_lost(bed: SimulatedBed, client: GhostBedClient) -> Non
     assert client.state.left.power is True
 
 
+@pytest.mark.parametrize("replies", [True, False])
+async def test_silent_bed(
+    bed: SimulatedBed, client: GhostBedClient, replies: bool
+) -> None:
+    """A silent bed is asked for its status, and disconnected without a reply."""
+    module = "custom_components.ghostbed.pyghostbed.client"
+    with (
+        patch(f"{module}._SILENT_AFTER", 0.02),
+        patch(f"{module}._REPLY_TIMEOUT", 0.02),
+        patch.object(bed, "send", wraps=bed.send) as send,
+    ):
+        await client.connect()
+        await _settle()
+        listener = Mock()
+        client.subscribe(listener)
+        if not replies:
+            send.side_effect = lambda *_: None
+        await asyncio.sleep(0.15)
+        assert client.connected is replies
+        assert listener.called is not replies
+        assert [message.code for message in bed.received].count(Code.SETTINGS) > 1
+    await client.connect()
+    assert client.connected
+
+
 async def test_reconnecting_clears_state(
     bed: SimulatedBed, client: GhostBedClient
 ) -> None:
@@ -205,6 +234,7 @@ async def test_lost_mid_frame(bed: SimulatedBed) -> None:
     await client.connect()
     await _settle()
     assert client.state.unit is TemperatureUnit.FAHRENHEIT
+    await client.disconnect()
 
 
 async def test_disconnect(bed: SimulatedBed, client: GhostBedClient) -> None:
@@ -366,6 +396,7 @@ async def test_default_connector(bed: SimulatedBed) -> None:
         client = GhostBedClient(device, now=lambda: NOW.astimezone(UTC))
         await client.connect()
     assert client.connected
+    await client.disconnect()
 
 
 def test_mqtt_login_is_not_logged() -> None:

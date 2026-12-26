@@ -41,8 +41,11 @@ def bed(
     ) -> SimulatedConnection:
         return await bed.connect(device, disconnected)
 
-    with patch(
-        "custom_components.ghostbed.pyghostbed.client.establish_connection", establish
+    client = "custom_components.ghostbed.pyghostbed.client"
+    with (
+        patch(f"{client}.establish_connection", establish),
+        # The simulated bed only reports changes, and tests skip ahead in time.
+        patch(f"{client}._SILENT_AFTER", None),
     ):
         yield bed
 

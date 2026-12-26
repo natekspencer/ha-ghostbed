@@ -20,6 +20,8 @@ _ENUMS: dict[str, type[Enum]] = {
 }
 # Too long to show, and what changed would not be clear.
 _UNSHOWN = {"schedule", "self_test"}
+# The same as whether there are vital signs.
+_LEFT_OUT = {"in_bed"}
 _LABELS = {
     "bluetooth_on": "bluetooth",
     "wifi_on": "wifi",
@@ -51,7 +53,7 @@ def _changes[T: (BedState, SideState)](
     for field in fields(new):
         name = field.name
         before, after = getattr(old, name), getattr(new, name)
-        if isinstance(after, SideState):
+        if isinstance(after, SideState) or name in _LEFT_OUT:
             continue
         if name in _VITALS:
             before, after = before is not None, after is not None

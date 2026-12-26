@@ -1,5 +1,13 @@
 {
   "entity": {
+    "binary_sensor": {
+      "in_bed": {
+        "default": "mdi:bed-empty",
+        "state": {
+          "on": "mdi:bed"
+        }
+      }
+    },
     "climate": {
       "climate": {
         "default": "mdi:bed"
@@ -52,6 +60,15 @@
       },
       "light_sleep": {
         "default": "mdi:weather-night"
+      },
+      "measured_average_breathing_rate": {
+        "default": "mdi:lungs"
+      },
+      "measured_average_heart_rate": {
+        "default": "mdi:heart-pulse"
+      },
+      "measured_time_in_bed": {
+        "default": "mdi:bed"
       },
       "rem_sleep": {
         "default": "mdi:eye-closed"
