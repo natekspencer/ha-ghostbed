@@ -177,6 +177,18 @@ async def test_water_near_the_limit(
         await check(True, minutes=4)
     await check(False, minutes=2)
 
+    # Time without a connection does not count.
+    bed.error = ErrorCode.WATER_LOW
+    await _report(hass, bed)
+    bed.error = ErrorCode.NONE
+    await _report(hass, bed)
+    await check(True, minutes=4)
+    advertise(hass, bed)
+    bed.drop_connection()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await check(True, minutes=4)
+    await check(False, minutes=2)
+
 
 async def test_timer(
     hass: HomeAssistant, bed: SimulatedBed, setup: MockConfigEntry

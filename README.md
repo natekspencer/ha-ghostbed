@@ -102,8 +102,9 @@ shares yours, signing out in the app also signs out Home Assistant. GhostBed als
 every sign-in of an account when a phone or Home Assistant tries one that has ended, so
 they can keep signing each other out.
 
-A second phone makes this easier. With only one, start with step 2 and write down the
-code, sign out, and do the rest on the same phone before the code expires.
+A second phone makes this easier. With only one, create the invitation code first and
+write it down. Then sign out, create the new account and continue with step 3 on the same
+phone, before the code expires.
 
 1. On the second phone, create a new account in the GhostBed app, with another email
    address.

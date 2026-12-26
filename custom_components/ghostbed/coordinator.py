@@ -544,6 +544,7 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
                 self._troubles.losses.append(now)
                 self._troubles.unreachable_since = now
                 self._async_check_troubles()
+        self._water_fine_since = None
         self.last_update_success = False
         self.async_update_listeners()
         self._async_reconnect()
@@ -554,7 +555,9 @@ class GhostBedCoordinator(DataUpdateCoordinator[BedState]):
         if state.water_low or not self.water_low:
             self.water_low = state.water_low
             self._water_fine_since = None
-        elif state.water_low is False and self._water_fine_since is None:
+        elif state.water_low is None:  # Not known yet after connecting.
+            self._water_fine_since = None
+        elif self._water_fine_since is None:
             self._water_fine_since = dt_util.utcnow()
 
     @callback

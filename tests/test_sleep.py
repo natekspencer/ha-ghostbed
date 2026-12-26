@@ -217,6 +217,23 @@ async def test_nobody_slept(
     assert _state(hass) == STATE_UNKNOWN
 
 
+async def test_nobody_slept_in_a_long_window(
+    hass: HomeAssistant,
+    cloud: FakeCloud,
+    account: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The night before is also found if two are yet to end."""
+    freezer.move_to("2027-01-08 07:30:00+00:00")  # Half past midnight.
+    for evening, morning in (TUESDAY, WEDNESDAY):
+        window = f"{evening} 23:00~{morning} 18:30"
+        cloud.reports[1, evening] = _empty(evening, morning) | {"sleepWindow": window}
+    cloud.reports[1, TUESDAY[0]]["sleepDuration"] = "7h 30m"
+    cloud.reports[1, TUESDAY[0]]["sleepScore"] = 70
+    await _set_up(hass, account)
+    assert _state(hass) == "70"
+
+
 async def test_sleeping_in_the_day(
     hass: HomeAssistant,
     cloud: FakeCloud,
